@@ -155,17 +155,46 @@ function parseBackdrop(raw: unknown): VideoBackdrop | null {
   if (obj.palette !== undefined && !isBackdropPalette(obj.palette)) {
     throw new Error(`backdrop.palette is ${BACKDROP_PALETTES.join(', ')}`);
   }
+  const baseColor =
+    typeof obj.baseColor === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(obj.baseColor)
+      ? obj.baseColor
+      : undefined;
+  const colors = Array.isArray(obj.colors)
+    ? obj.colors
+        .filter(
+          (c): c is string => typeof c === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c),
+        )
+        .slice(0, 6)
+    : undefined;
   return {
     kind: obj.kind,
     ...(obj.palette !== undefined ? { palette: obj.palette } : undefined),
+    ...(baseColor !== undefined ? { baseColor } : undefined),
+    ...(colors !== undefined && colors.length >= 2 ? { colors } : undefined),
     ...(obj.intensity !== undefined
       ? { intensity: numberOf(obj.intensity, 'backdrop.intensity', 0, 2) }
       : undefined),
     ...(obj.speed !== undefined
       ? { speed: numberOf(obj.speed, 'backdrop.speed', 0.1, 4) }
       : undefined),
+    ...(obj.blur !== undefined ? { blur: numberOf(obj.blur, 'backdrop.blur', 0, 2) } : undefined),
+    ...(obj.count !== undefined
+      ? { count: Math.round(numberOf(obj.count, 'backdrop.count', 2, 12)) }
+      : undefined),
+    ...(obj.scale !== undefined
+      ? { scale: numberOf(obj.scale, 'backdrop.scale', 0.3, 2.5) }
+      : undefined),
+    ...(obj.spread !== undefined
+      ? { spread: numberOf(obj.spread, 'backdrop.spread', 0, 2) }
+      : undefined),
+    ...(obj.angle !== undefined
+      ? { angle: Math.round(numberOf(obj.angle, 'backdrop.angle', -180, 180)) }
+      : undefined),
     ...(obj.grain !== undefined
       ? { grain: numberOf(obj.grain, 'backdrop.grain', 0, 1) }
+      : undefined),
+    ...(obj.seed !== undefined
+      ? { seed: Math.round(numberOf(obj.seed, 'backdrop.seed', 0, 999)) }
       : undefined),
   };
 }

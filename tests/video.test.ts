@@ -780,15 +780,23 @@ describe('lock shot to layer', () => {
     expect(backdropBloomAt(6.5, motions)).toBeCloseTo(0, 3);
     expect(backdropBloomAt(9.0, motions)).toBeCloseTo(1, 3);
 
-    // Round-trips procedural backdrop through storage
+    // Round-trips procedural backdrop (including custom colors & shaping controls) through storage
     const withBackdrop = {
       ...newVideo(view),
       backdrop: {
         kind: 'aurora' as const,
         palette: 'wrapped' as const,
+        baseColor: '#120e16',
+        colors: ['#ff344c', '#60ff8a', '#24d6ff'],
         intensity: 1.2,
         speed: 0.9,
+        blur: 1.3,
+        count: 6,
+        scale: 1.15,
+        spread: 1.25,
+        angle: -15,
         grain: 0.4,
+        seed: 42,
       },
     };
     const stored = videoFromRow(JSON.parse(JSON.stringify(withBackdrop)))!;

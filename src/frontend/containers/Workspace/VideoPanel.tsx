@@ -8,6 +8,7 @@ import { comboMatches, getKeyCombo, parseKeyCombo } from '../../hotkeyParser';
 import { ClientWorkspace } from '../../entities/Workspace';
 import { VideoPanelTab } from '../../stores/UiStore';
 import { VideoPlayer } from './VideoPlayer';
+import { BackdropSettings } from './BackdropSettings';
 import { BlockSettings, ExportSettings, FormatSettings } from './VideoSettings';
 import Timeline, { LoopCheckbox, PlayTime } from './VideoTimeline';
 
@@ -17,6 +18,7 @@ const MOST_OF_WINDOW = 0.6;
 const TABS: { tab: VideoPanelTab; name: string }[] = [
   { tab: 'video', name: 'Video' },
   { tab: 'block', name: 'Selected' },
+  { tab: 'backdrop', name: 'Backdrop' },
   { tab: 'export', name: 'Export' },
 ];
 
@@ -181,6 +183,7 @@ const VideoPanel = observer(
         <div ref={content} className="workspace-video-tab" role="tabpanel">
           {uiStore.videoPanelTab === 'video' && <FormatSettings workspace={workspace} />}
           {uiStore.videoPanelTab === 'block' && <BlockSettings workspace={workspace} />}
+          {uiStore.videoPanelTab === 'backdrop' && <BackdropSettings workspace={workspace} />}
           {uiStore.videoPanelTab === 'export' && <ExportSettings workspace={workspace} />}
         </div>
         <Timeline workspace={workspace} player={player} isSnapping={isSnapping} />

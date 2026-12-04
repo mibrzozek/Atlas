@@ -48,7 +48,7 @@ export type ThumbnailSize = 'small' | 'medium' | 'large' | number;
 type ThumbnailShape = 'square' | 'letterbox';
 export type UpscaleMode = 'smooth' | 'pixelated';
 /** The tabs of the video panel of a workspace */
-export type VideoPanelTab = 'video' | 'block' | 'export';
+export type VideoPanelTab = 'video' | 'block' | 'backdrop' | 'export';
 export const PREFERENCES_STORAGE_KEY = 'preferences';
 
 export interface IHotkeyMap {
