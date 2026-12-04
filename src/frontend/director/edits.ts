@@ -511,7 +511,7 @@ export interface BatchStep {
 }
 
 /** Commands whose file paths are checked by the main process, or that cannot nest inside `batch` */
-const NON_BATCH_COMMANDS = new Set(['batch', 'music', 'sound', 'save']);
+const NON_BATCH_COMMANDS = new Set(['batch', 'music', 'sound', 'save', 'addAsset']);
 const MAX_BATCH_STEPS = 500;
 
 /** Validates a `batch` list of either `{ method, args? }` objects or `[method, ...args]` tuples */

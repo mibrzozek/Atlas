@@ -51,6 +51,7 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
   const folder = path.join(repo, '.director');
   const audio = path.join(repo, 'audio');
   const sfx = path.join(audio, 'sfx');
+  const generated = path.join(repo, 'generated');
   const demo = path.join(repo, 'demo');
   const desktop = app.getPath('desktop');
   // The hidden copy (scripts/dev/hidden.js) has a profile of its own: its connection is another file
@@ -178,6 +179,29 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
     return names.flat().sort();
   };
 
+  /** The generated visual assets in generated/: image files one folder down, as `project/file.jpg` */
+  const IMAGE_ASSET_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+  const generatedAssets = async (): Promise<string[]> => {
+    const projects = await fse.readdir(generated, { withFileTypes: true }).catch(() => []);
+    const names = await Promise.all(
+      projects
+        .filter((project) => project.isDirectory())
+        .map(async (project) => {
+          const files = await fse
+            .readdir(path.join(generated, project.name), { withFileTypes: true })
+            .catch(() => []);
+          return files
+            .filter(
+              (entry) =>
+                entry.isFile() &&
+                IMAGE_ASSET_EXTENSIONS.includes(path.extname(entry.name).slice(1).toLowerCase()),
+            )
+            .map((entry) => `${project.name}/${entry.name}`);
+        }),
+    );
+    return names.flat().sort();
+  };
+
   const run = async (method: string, args: unknown[]): Promise<DirectorAnswer> => {
     if (method === 'whoAmI') {
       return { ok: true, result: { kind } };
@@ -202,6 +226,9 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
     }
     if (method === 'effects') {
       return { ok: true, result: await effects() };
+    }
+    if (method === 'generated') {
+      return { ok: true, result: await generatedAssets() };
     }
     if (!COMMAND_NAME.test(method)) {
       return { ok: false, error: `No such command: ${method}` };
@@ -228,6 +255,14 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
         return { ok: false, error: 'Not a sound effect in audio/sfx/: ' + String(name) };
       }
       return inPage('sound', [workspace, path.join(sfx, name), ...rest]);
+    }
+    if (method === 'addAsset') {
+      // A name exactly as `generated` lists it: never leaves generated/
+      const [workspace, name] = args;
+      if (typeof name !== 'string' || !(await generatedAssets()).includes(name)) {
+        return { ok: false, error: 'Not a generated asset in generated/: ' + String(name) };
+      }
+      return inPage('addAsset', [workspace, path.join(generated, name), generated]);
     }
     if (method === 'save') {
       const [workspace, size] = args;

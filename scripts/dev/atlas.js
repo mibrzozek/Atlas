@@ -14,7 +14,8 @@
 //   restart                                   Atlas closes and starts again by itself (a change to
 //                                             src/main.ts or src/director/ is then in it); once ready
 //   reload                                    the window loaded again (any other change is then in it)
-//   whoAmI, tags, collections, workspaces, songs, effects, ready
+//   whoAmI, tags, collections, workspaces, songs, effects, generated, ready
+//   addAsset <workspace id> <project/file.jpg>  index generated/ if needed and add a generated asset to workspace
 //   windows                                   every window: visible, minimized, off-screen, bounds
 //   duplicate <workspace id>                  a copy right after it, opened, as Duplicate does
 //   create <name> {"tag": "<tag>"} | {"collection": "<collection>"}   add "sample": 40, "seed": 1 for

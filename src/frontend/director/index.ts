@@ -129,7 +129,7 @@ function tag(context: CanvasRenderingContext2D, text: string, left: number, top:
 }
 
 export function installDirector(rootStore: RootStore): void {
-  const { uiStore, tagStore, collectionStore, workspaceStore } = rootStore;
+  const { uiStore, tagStore, collectionStore, workspaceStore, locationStore } = rootStore;
 
   const workspaceOf = (id: unknown): ClientWorkspace => {
     const workspace = workspaceStore.workspaceList.find((w) => w.id === id);
@@ -1751,6 +1751,44 @@ export function installDirector(rootStore: RootStore): void {
     },
 
     /**
+     * Indexes `generated/` if needed and adds a generated visual asset (path validated in main.ts)
+     * to the workspace. Returns its photo number in the workspace.
+     */
+    addAsset: async (id: string, filePath: string, generatedDir: string) => {
+      const workspace = workspaceOf(id);
+      if (workspace.isLocked) {
+        throw new Error('The workspace is locked');
+      }
+      const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+      let loc = locationStore.locationList.find((l) => norm(l.path) === norm(generatedDir));
+      if (loc === undefined) {
+        loc = await locationStore.create(generatedDir);
+        await locationStore.initLocation(loc);
+      }
+      let files = await locationStore.findLocationFiles(loc.id);
+      let file = files.find((f) => norm(f.absolutePath) === norm(filePath));
+      if (file === undefined) {
+        await locationStore.watchLocations();
+        files = await locationStore.findLocationFiles(loc.id);
+        file = files.find((f) => norm(f.absolutePath) === norm(filePath));
+      }
+      if (file === undefined) {
+        throw new Error(`Generated asset could not be indexed: ${filePath}`);
+      }
+      if (!workspace.fileIds.includes(file.id)) {
+        workspace.addGroup(
+          'Generated',
+          [{ fileId: file.id, width: file.width, height: file.height }],
+          uiStore.galleryLayout,
+        );
+        workspaceStore.prepareImages(workspace);
+      }
+      const images = imagesOf(workspace);
+      const photo = images.findIndex((item) => item.fileId === file!.id) + 1;
+      return { photo, name: file.name, width: file.width, height: file.height };
+    },
+
+    /**
      * Builds a Spotify Wrapped 2026–style square grid where a glowing magnification spotlight sweeps
      * across dim tiles, balloons one hero tile (or a sequence of `heroes`) while parting its
      * neighbors, fades the rest away, and zooms smoothly into each hero (zooming back out to the
@@ -1772,6 +1810,7 @@ export function installDirector(rootStore: RootStore): void {
         heroRoom?: number;
         strength?: number;
         background?: number;
+        animateBackground?: boolean;
         append?: boolean;
       },
     ) => {
@@ -1925,6 +1964,8 @@ export function installDirector(rootStore: RootStore): void {
         }
       }
 
+      const animateBackground = bgId !== undefined && spec.animateBackground !== false;
+
       let nextItems: WorkspaceItem[] = workspace.items.slice().map((item) => {
         const base =
           item.groupId !== undefined && oldGroups.has(item.groupId)
@@ -1944,8 +1985,10 @@ export function installDirector(rootStore: RootStore): void {
           };
         }
         if (base.id === bgId) {
-          // Cover the entire overview shot frame behind the grid
-          const pad = Math.max(gridFrame.width, gridFrame.height) * 0.08;
+          // Cover the entire overview shot frame behind the grid; oversize when animated so rotation
+          // and breathing drift never expose empty corners
+          const pad =
+            Math.max(gridFrame.width, gridFrame.height) * (animateBackground ? 0.45 : 0.08);
           const coverW = gridFrame.width + pad * 2;
           const coverH = gridFrame.height + pad * 2;
           const scale = Math.max(coverW / base.imageAspect, coverH);
@@ -2042,6 +2085,54 @@ export function installDirector(rootStore: RootStore): void {
         cursor = round2(cursor + gridShotLen + heroShotLen);
       });
 
+      const totalLen = round2(cursor - baseStart);
+      if (animateBackground && bgId !== undefined && totalLen > 0) {
+        newMotions.push(
+          {
+            id: generateId(),
+            kind: 'spin',
+            targets: [bgId],
+            start: round2(baseStart),
+            length: totalLen,
+            strength: 1,
+            speed: 0.04,
+            stagger: 0,
+          },
+          {
+            id: generateId(),
+            kind: 'breathe',
+            targets: [bgId],
+            start: round2(baseStart),
+            length: totalLen,
+            strength: 1.5,
+            speed: 0.55,
+            stagger: 0,
+          },
+          {
+            id: generateId(),
+            kind: 'float',
+            targets: [bgId],
+            start: round2(baseStart),
+            length: totalLen,
+            strength: 1.4,
+            speed: 0.45,
+            stagger: 0,
+          },
+        );
+        if (video.music !== undefined) {
+          newMotions.push({
+            id: generateId(),
+            kind: 'pulse',
+            targets: [bgId],
+            start: round2(baseStart),
+            length: totalLen,
+            strength: 0.35,
+            speed: 1,
+            stagger: 0,
+          });
+        }
+      }
+
       workspace.applySceneAndCamera(
         nextItems,
         [group],
@@ -2054,9 +2145,10 @@ export function installDirector(rootStore: RootStore): void {
         columns,
         rows,
         heroes: rawHeroes,
+        animatedBackground: animateBackground,
         shots: newShots.length,
         start: round2(baseStart),
-        length: round2(cursor - baseStart),
+        length: totalLen,
       };
     },
 

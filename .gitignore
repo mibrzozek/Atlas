@@ -38,3 +38,6 @@ demo/
 
 # The knowledge graph of the code made by graphify (machine paths in it)
 graphify-out/
+
+# Generated visual assets (backgrounds, overlays) stored per project
+generated/
