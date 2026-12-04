@@ -538,7 +538,8 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
  * deep ambient base blobs + luminous orbiting liquid-glass highlights.
  */
 function drawMesh(context: BackdropContext, width: number, height: number, p: DrawParams): void {
-  const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick } = p;
+  const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
+    p;
   context.fillStyle = baseColor;
   context.fillRect(0, 0, width, height);
 
@@ -551,7 +552,7 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
     context.filter = `blur(${blurPx}px)`;
   }
   context.globalCompositeOperation = 'screen';
-  context.globalAlpha = clamp(intensity * (0.88 + 0.14 * kick), 0, 1);
+  context.globalAlpha = clamp(intensity * (0.5 + 0.5 * bloom) * (0.88 + 0.14 * kick), 0, 1);
 
   for (let i = 0; i < count; i++) {
     const color = colors[i % colors.length];

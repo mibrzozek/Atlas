@@ -223,6 +223,8 @@
 .workspace-text {
   white-space: pre;
   color: var(--text-color);
+  font-family: 'Bahnschrift', 'Avenir Next', 'Helvetica Neue', sans-serif;
+  font-weight: 700;
 }
 
 // The rings around what is selected, over everything, in pixels of the screen (`drawSelection`)

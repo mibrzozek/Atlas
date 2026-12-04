@@ -1973,7 +1973,7 @@ export function installDirector(rootStore: RootStore): void {
       const parsedBackdrop: VideoBackdrop | null | undefined =
         spec.backdrop !== undefined
           ? parseBackdrop(spec.backdrop)
-          : bgId === undefined
+          : bgId === undefined && video.backdrop === undefined
           ? { kind: 'aurora', palette: 'wrapped' }
           : undefined;
 

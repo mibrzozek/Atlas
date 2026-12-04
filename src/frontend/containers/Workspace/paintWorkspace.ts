@@ -5,7 +5,7 @@ import {
   WorkspaceBackgroundItem,
   WorkspaceTextItem,
 } from 'common/workspace';
-import { TEXT_FONT_WEIGHT } from './measureText';
+import { TEXT_FONT_FAMILY, TEXT_FONT_WEIGHT } from './measureText';
 
 /**
  * Drawing what is on a workspace into a canvas, as the page shows it: what a saved picture and the frames
@@ -13,7 +13,6 @@ import { TEXT_FONT_WEIGHT } from './measureText';
  */
 export class WorkspacePainter {
   private readonly style: CSSStyleDeclaration;
-  private readonly fontFamily: string;
 
   constructor(
     readonly context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -21,7 +20,6 @@ export class WorkspacePainter {
     themeOf: HTMLElement,
   ) {
     this.style = getComputedStyle(themeOf);
-    this.fontFamily = getComputedStyle(document.body).fontFamily;
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
   }
@@ -46,15 +44,20 @@ export class WorkspacePainter {
   text(item: WorkspaceTextItem, at: Rect, ink: string | undefined): void {
     const { context } = this;
     const fontSize = item.fontSize * (at.width / item.width);
+    context.save();
     context.fillStyle = this.colorOf(
       ink ?? '',
       this.style.getPropertyValue('--text-color').trim() || '#000',
     );
-    context.font = `${TEXT_FONT_WEIGHT} ${fontSize}px ${this.fontFamily}`;
+    context.font = `${TEXT_FONT_WEIGHT} ${fontSize}px ${TEXT_FONT_FAMILY}`;
     context.textBaseline = 'middle';
+    context.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    context.shadowBlur = Math.max(2, fontSize * 0.22);
+    context.shadowOffsetY = Math.max(1, fontSize * 0.04);
     item.text.split('\n').forEach((line, i) => {
       context.fillText(line, at.x, at.y + (i + 0.5) * fontSize * TEXT_LINE_HEIGHT);
     });
+    context.restore();
   }
 
   /** The part `crop` of a photo (as fractions of it), drawn into `at` */
