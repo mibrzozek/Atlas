@@ -43,6 +43,12 @@ const VideoPanel = observer(
         uiStore.setVideoPanelTab('block');
       }
     }, [selectedId, uiStore]);
+    // Opening the Backdrop tab opens the full-stage video preview at the current playhead
+    useEffect(() => {
+      if (uiStore.videoPanelTab === 'backdrop' && !player.isShowing) {
+        player.show();
+      }
+    }, [uiStore.videoPanelTab, player]);
     // Never lower than all of it needs, so nothing is hidden: it opens that tall, follows the settings and
     // the lanes when they need more or less (a lane folded or opened), and can be made taller by hand but
     // not lower; the height added by hand is kept on top. Measured when they change, not while playing

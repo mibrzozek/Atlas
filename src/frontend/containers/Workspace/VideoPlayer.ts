@@ -34,6 +34,11 @@ export class VideoPlayer {
     this.isPlaying = false;
   }
 
+  /** Shows the preview over the workspace at the current playhead without changing play state */
+  @action.bound show(): void {
+    this.isShowing = true;
+  }
+
   /** The preview at a time, paused */
   @action.bound seek(time: number): void {
     this.time = Math.max(0, time);
