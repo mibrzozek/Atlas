@@ -830,7 +830,9 @@ export class ClientWorkspace {
     }
   }
 
-  @action.bound setVideoOptions(options: Partial<Pick<VideoProject, 'fps' | 'background'>>): void {
+  @action.bound setVideoOptions(
+    options: Partial<Pick<VideoProject, 'fps' | 'background' | 'backdrop'>>,
+  ): void {
     if (this.video !== undefined) {
       this.changeVideo({ ...this.video, ...options });
     }
@@ -889,6 +891,7 @@ export class ClientWorkspace {
     newGroups: readonly LayerGroup[],
     camera: CameraStop[],
     motions?: Motion[],
+    backdrop?: VideoProject['backdrop'] | null,
   ): void {
     const { video } = this;
     if (this.isLocked || video === undefined) {
@@ -904,8 +907,15 @@ export class ClientWorkspace {
       this.layerGroups.push(...newGroups);
     }
     this.items.replace(nextItems);
+    const nextBackdrop =
+      backdrop === undefined ? video.backdrop : backdrop === null ? undefined : backdrop;
     this.video = withEnd(
-      { ...video, camera, ...(motions !== undefined ? { motions } : undefined) },
+      {
+        ...video,
+        camera,
+        ...(motions !== undefined ? { motions } : undefined),
+        backdrop: nextBackdrop,
+      },
       video.end,
     );
     this.store.saveSoon(this);

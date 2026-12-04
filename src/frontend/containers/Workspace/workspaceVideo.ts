@@ -18,6 +18,7 @@ import {
   VideoProject,
   VideoSize,
 } from 'common/video';
+import { drawVideoBackdrop } from 'common/video-backdrop';
 import { Size, textInk, WorkspaceItem } from 'common/workspace';
 import { AppToaster } from '../../components/Toaster';
 import { sharpImages } from '../../image/SharpImages';
@@ -191,6 +192,9 @@ export function drawFrame(
   context.globalAlpha = 1;
   context.setTransform(1, 0, 0, 1, 0, 0);
   paint.fill(video.background, { x: 0, y: 0, width: size.width, height: size.height });
+  if (video.backdrop !== undefined) {
+    drawVideoBackdrop(context, size.width, size.height, video.backdrop, time, beats, video.motions);
+  }
   const { frame, objects } = stateAt(video, items, time, beats);
   const scale = size.width / frame.width;
   for (const item of items) {

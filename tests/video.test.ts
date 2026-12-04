@@ -1,3 +1,4 @@
+import { backdropBloomAt } from 'common/video-backdrop';
 import {
   blockAt,
   CameraStop,
@@ -764,5 +765,33 @@ describe('lock shot to layer', () => {
     )!;
     expect(stored.motions[0].from).toBe('p0');
     expect(stored.motions[0].focus).toBe('p5');
+  });
+
+  it('softens backdrop bloom during spotlight grid scans and blooms on hero reveals, and round-trips backdrop', () => {
+    const firstSpotlight = { ...motion('spotlight', ['a', 'b'], 0, 3), focus: 'b' };
+    const chainedSpotlight = { ...motion('spotlight', ['a', 'b'], 5, 4), from: 'b', focus: 'a' };
+    const motions = [firstSpotlight, chainedSpotlight];
+    // Quiet during first scan, blooming during first hero zoom/hold
+    expect(backdropBloomAt(1.0, motions)).toBeCloseTo(0, 3);
+    expect(backdropBloomAt(3.0, motions)).toBeCloseTo(1, 3);
+    expect(backdropBloomAt(4.0, motions)).toBe(1);
+    // Recedes during chained zoom-out, quiet during second scan, surges at second hero reveal
+    expect(backdropBloomAt(5.0, motions)).toBeCloseTo(1, 3);
+    expect(backdropBloomAt(6.5, motions)).toBeCloseTo(0, 3);
+    expect(backdropBloomAt(9.0, motions)).toBeCloseTo(1, 3);
+
+    // Round-trips procedural backdrop through storage
+    const withBackdrop = {
+      ...newVideo(view),
+      backdrop: {
+        kind: 'aurora' as const,
+        palette: 'wrapped' as const,
+        intensity: 1.2,
+        speed: 0.9,
+        grain: 0.4,
+      },
+    };
+    const stored = videoFromRow(JSON.parse(JSON.stringify(withBackdrop)))!;
+    expect(stored.backdrop).toEqual(withBackdrop.backdrop);
   });
 });

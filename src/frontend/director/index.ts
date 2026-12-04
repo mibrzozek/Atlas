@@ -13,12 +13,17 @@ import { EditStyle } from 'common/auto-edit';
 import { subjectOnFrame } from 'common/crop';
 import {
   arrivalTimeOf,
+  BACKDROP_KINDS,
+  BACKDROP_PALETTES,
+  BackdropKind,
   CameraStop,
   DEFAULT_ARRIVAL_TIME,
   EASINGS,
   FRAME_RATES,
   frameAround,
   InRow,
+  isBackdropKind,
+  isBackdropPalette,
   MAX_SOUND_VOLUME,
   predictedLayerForShot,
   SOUND_VOLUME,
@@ -26,6 +31,7 @@ import {
   startsOf,
   stateAt,
   VIDEO_FORMATS,
+  VideoBackdrop,
   videoLength,
   VideoProject,
   VideoSize,
@@ -126,6 +132,42 @@ function tag(context: CanvasRenderingContext2D, text: string, left: number, top:
   context.textAlign = 'left';
   context.textBaseline = 'top';
   context.fillText(text, left + 5, top + 4);
+}
+
+/** Validates a procedural backdrop argument (`'aurora' | { kind, palette?, intensity?, speed?, grain? } | null`) */
+function parseBackdrop(raw: unknown): VideoBackdrop | null {
+  if (raw === null) {
+    return null;
+  }
+  if (typeof raw === 'string') {
+    if (!isBackdropKind(raw)) {
+      throw new Error(`backdrop kind is ${BACKDROP_KINDS.join(', ')}`);
+    }
+    return { kind: raw };
+  }
+  if (typeof raw !== 'object') {
+    throw new Error(`backdrop is ${BACKDROP_KINDS.join(', ')}, an object, or null`);
+  }
+  const obj = raw as Record<string, unknown>;
+  if (!isBackdropKind(obj.kind)) {
+    throw new Error(`backdrop.kind is ${BACKDROP_KINDS.join(', ')}`);
+  }
+  if (obj.palette !== undefined && !isBackdropPalette(obj.palette)) {
+    throw new Error(`backdrop.palette is ${BACKDROP_PALETTES.join(', ')}`);
+  }
+  return {
+    kind: obj.kind,
+    ...(obj.palette !== undefined ? { palette: obj.palette } : undefined),
+    ...(obj.intensity !== undefined
+      ? { intensity: numberOf(obj.intensity, 'backdrop.intensity', 0, 2) }
+      : undefined),
+    ...(obj.speed !== undefined
+      ? { speed: numberOf(obj.speed, 'backdrop.speed', 0.1, 4) }
+      : undefined),
+    ...(obj.grain !== undefined
+      ? { grain: numberOf(obj.grain, 'backdrop.grain', 0, 1) }
+      : undefined),
+  };
 }
 
 export function installDirector(rootStore: RootStore): void {
@@ -1399,11 +1441,18 @@ export function installDirector(rootStore: RootStore): void {
       return { start: changed.start, trim: changed.trim, volume: changed.volume };
     },
 
-    /** Its frame rate (30, 60) and the colour behind everything (any CSS colour) */
-    setVideo: (id: string, changes: { fps?: number; background?: string }) => {
+    /** Its frame rate (30, 60), colour behind everything (CSS colour), and optional procedural backdrop */
+    setVideo: (
+      id: string,
+      changes: {
+        fps?: number;
+        background?: string;
+        backdrop?: VideoBackdrop | BackdropKind | null;
+      },
+    ) => {
       const workspace = workspaceOf(id);
       videoOf(workspace);
-      const { fps, background } = changes ?? {};
+      const { fps, background, backdrop } = changes ?? {};
       const rate = FRAME_RATES.find((r) => r === Number(fps));
       if (fps !== undefined && rate === undefined) {
         throw new Error(`fps is ${FRAME_RATES.join(' or ')}`);
@@ -1411,10 +1460,14 @@ export function installDirector(rootStore: RootStore): void {
       if (background !== undefined && !CSS.supports('color', String(background))) {
         throw new Error('background is a CSS colour');
       }
+      const parsedBackdrop = backdrop !== undefined ? parseBackdrop(backdrop) : undefined;
       workspace.rememberVideo();
       workspace.setVideoOptions({
         ...(rate !== undefined ? { fps: rate } : {}),
         ...(background !== undefined ? { background: String(background) } : {}),
+        ...(parsedBackdrop !== undefined
+          ? { backdrop: parsedBackdrop === null ? undefined : parsedBackdrop }
+          : {}),
       });
       return 'changed';
     },
@@ -1792,14 +1845,17 @@ export function installDirector(rootStore: RootStore): void {
      * Builds a Spotify Wrapped 2026–style square grid where a glowing magnification spotlight sweeps
      * across dim tiles, balloons one hero tile (or a sequence of `heroes`) while parting its
      * neighbors, fades the rest away, and zooms smoothly into each hero (zooming back out to the
-     * grid between heroes). Commits in one atomic undoable change.
+     * grid between heroes). Supports procedural animated `backdrop` (`aurora`, `topo`, `mesh`) and
+     * staggered hero captions (`rank`, `title`, `subtitle`). Commits in one atomic undoable change.
      */
     spotlightGrid: (
       id: string,
       spec: {
         photos: number[] | 'all';
         hero?: number;
-        heroes?: number[];
+        heroes?: Array<
+          number | { photo: number; rank?: string; title?: string; subtitle?: string }
+        >;
         columns?: number;
         tileSize?: number;
         gap?: number;
@@ -1810,7 +1866,7 @@ export function installDirector(rootStore: RootStore): void {
         heroRoom?: number;
         strength?: number;
         background?: number;
-        animateBackground?: boolean;
+        backdrop?: VideoBackdrop | BackdropKind | null;
         append?: boolean;
       },
     ) => {
@@ -1826,19 +1882,38 @@ export function installDirector(rootStore: RootStore): void {
       if (!spec || typeof spec !== 'object') {
         throw new Error('spotlightGrid requires { photos, hero | heroes, ... }');
       }
-      const rawHeroes =
+      type HeroEntry = { photo: number; rank?: string; title?: string; subtitle?: string };
+      const rawHeroEntries: HeroEntry[] =
         Array.isArray(spec.heroes) && spec.heroes.length > 0
-          ? spec.heroes
+          ? spec.heroes.map((entry) =>
+              typeof entry === 'number'
+                ? { photo: entry }
+                : {
+                    photo: entry.photo,
+                    rank: typeof entry.rank === 'string' ? entry.rank : undefined,
+                    title: typeof entry.title === 'string' ? entry.title : undefined,
+                    subtitle: typeof entry.subtitle === 'string' ? entry.subtitle : undefined,
+                  },
+            )
           : spec.hero !== undefined
-          ? [spec.hero]
+          ? [{ photo: spec.hero }]
           : [];
-      if (rawHeroes.length === 0) {
-        throw new Error('spotlightGrid requires hero (number) or heroes (non-empty number[])');
+      if (rawHeroEntries.length === 0) {
+        throw new Error('spotlightGrid requires hero (number) or heroes (non-empty array)');
       }
 
       const allPhotoIds = images.map((item) => item.id);
       const selectedIds = photoIds({ photos: allPhotoIds, texts: [], at: new Map() }, spec.photos);
-      const heroIds = [...new Set(rawHeroes.map((n) => numbered(allPhotoIds, n, 'photo')))];
+      const heroEntries: Array<HeroEntry & { id: string }> = [];
+      const seenHeroIds = new Set<string>();
+      for (const entry of rawHeroEntries) {
+        const hid = numbered(allPhotoIds, entry.photo, 'photo');
+        if (!seenHeroIds.has(hid)) {
+          seenHeroIds.add(hid);
+          heroEntries.push({ ...entry, id: hid });
+        }
+      }
+      const heroIds = heroEntries.map((e) => e.id);
       const bgId =
         spec.background !== undefined ? numbered(allPhotoIds, spec.background, 'photo') : undefined;
       for (const hid of heroIds) {
@@ -1853,6 +1928,13 @@ export function installDirector(rootStore: RootStore): void {
       if (gridIds.length < 2) {
         throw new Error('spotlightGrid needs at least 2 grid photos');
       }
+
+      const parsedBackdrop: VideoBackdrop | null | undefined =
+        spec.backdrop !== undefined
+          ? parseBackdrop(spec.backdrop)
+          : bgId === undefined
+          ? { kind: 'aurora', palette: 'wrapped' }
+          : undefined;
 
       const columns = Math.round(numberOf(spec.columns ?? 5, 'columns', 2, 12));
       const tileSize = numberOf(spec.tileSize ?? 220, 'tileSize', 40, 2000);
@@ -1964,8 +2046,6 @@ export function installDirector(rootStore: RootStore): void {
         }
       }
 
-      const animateBackground = bgId !== undefined && spec.animateBackground !== false;
-
       let nextItems: WorkspaceItem[] = workspace.items.slice().map((item) => {
         const base =
           item.groupId !== undefined && oldGroups.has(item.groupId)
@@ -1985,10 +2065,7 @@ export function installDirector(rootStore: RootStore): void {
           };
         }
         if (base.id === bgId) {
-          // Cover the entire overview shot frame behind the grid; oversize when animated so rotation
-          // and breathing drift never expose empty corners
-          const pad =
-            Math.max(gridFrame.width, gridFrame.height) * (animateBackground ? 0.45 : 0.08);
+          const pad = Math.max(gridFrame.width, gridFrame.height) * 0.08;
           const coverW = gridFrame.width + pad * 2;
           const coverH = gridFrame.height + pad * 2;
           const scale = Math.max(coverW / base.imageAspect, coverH);
@@ -2008,9 +2085,76 @@ export function installDirector(rootStore: RootStore): void {
         return base;
       });
 
-      // Stack: all heroes on top (so every hero draws above its neighbors when swelling), then other
-      // grid tiles, then optional background at the bottom of the group
-      const topDown = [...heroIds, ...nonHeroIds, ...(bgId !== undefined ? [bgId] : [])];
+      // Build optional staggered captions beneath each hero (Spotify Wrapped rank / title / subtitle)
+      const captionItems: WorkspaceItem[] = [];
+      const captionIdsByHero = new Map<string, string[]>();
+      let nextZ = frontZ(nextItems);
+      for (const entry of heroEntries) {
+        const lines: Array<{ text: string; size: number; color: string; gapAfter: number }> = [];
+        if (entry.rank) {
+          lines.push({
+            text: entry.rank,
+            size: Math.max(12, Math.round(tileSize * 0.068)),
+            color: '#ff8a98',
+            gapAfter: tileSize * 0.03,
+          });
+        }
+        if (entry.title) {
+          lines.push({
+            text: entry.title,
+            size: Math.max(16, Math.round(tileSize * 0.112)),
+            color: '#ffa3ae',
+            gapAfter: tileSize * 0.035,
+          });
+        }
+        if (entry.subtitle) {
+          lines.push({
+            text: entry.subtitle,
+            size: Math.max(11, Math.round(tileSize * 0.056)),
+            color: '#e5d4d8',
+            gapAfter: 0,
+          });
+        }
+        if (lines.length === 0) {
+          continue;
+        }
+        const rect = tileRects.get(entry.id)!;
+        const heroCenterX = rect.x + rect.width / 2;
+        let yCursor = rect.y + rect.height + tileSize * 0.095;
+        const ids: string[] = [];
+        for (const line of lines) {
+          const textWidth = Math.max(20, workspaceStore.measureText(line.text, line.size));
+          const textHeight = Math.ceil(line.size * 1.25);
+          const textId = generateId();
+          captionItems.push({
+            id: textId,
+            kind: 'text',
+            text: line.text,
+            color: line.color,
+            fontSize: line.size,
+            x: heroCenterX - textWidth / 2,
+            y: yCursor,
+            width: textWidth,
+            height: textHeight,
+            z: ++nextZ,
+            groupId: group.id,
+          });
+          ids.push(textId);
+          yCursor += textHeight + line.gapAfter;
+        }
+        captionIdsByHero.set(entry.id, ids);
+      }
+      if (captionItems.length > 0) {
+        nextItems = [...nextItems, ...captionItems];
+      }
+
+      // Stack: captions on top, then all heroes, then other grid tiles, then optional static background
+      const topDown = [
+        ...captionItems.map((c) => c.id),
+        ...heroIds,
+        ...nonHeroIds,
+        ...(bgId !== undefined ? [bgId] : []),
+      ];
       nextItems = [...topDown]
         .reverse()
         .reduce((stack, itemId) => moveLayers(stack, new Set([itemId]), 0), nextItems);
@@ -2080,72 +2224,54 @@ export function installDirector(rootStore: RootStore): void {
               stagger: 0,
             });
           }
+          const captionIds = captionIdsByHero.get(hid);
+          if (captionIds !== undefined && captionIds.length > 0) {
+            const capStart = round2(cursor + spotlightLen - 0.12);
+            const capLen = Math.max(0.4, round2(holdTime + 0.12));
+            newMotions.push(
+              {
+                id: generateId(),
+                kind: 'fade-in',
+                targets: captionIds,
+                start: capStart,
+                length: capLen,
+                strength: 1,
+                speed: 1.6,
+                stagger: 0.14,
+              },
+              {
+                id: generateId(),
+                kind: 'fade-out',
+                targets: captionIds,
+                start: capStart,
+                length: capLen,
+                strength: 1,
+                speed: 2.2,
+                stagger: 0,
+              },
+            );
+          }
         }
 
         cursor = round2(cursor + gridShotLen + heroShotLen);
       });
 
       const totalLen = round2(cursor - baseStart);
-      if (animateBackground && bgId !== undefined && totalLen > 0) {
-        newMotions.push(
-          {
-            id: generateId(),
-            kind: 'spin',
-            targets: [bgId],
-            start: round2(baseStart),
-            length: totalLen,
-            strength: 1,
-            speed: 0.04,
-            stagger: 0,
-          },
-          {
-            id: generateId(),
-            kind: 'breathe',
-            targets: [bgId],
-            start: round2(baseStart),
-            length: totalLen,
-            strength: 1.5,
-            speed: 0.55,
-            stagger: 0,
-          },
-          {
-            id: generateId(),
-            kind: 'float',
-            targets: [bgId],
-            start: round2(baseStart),
-            length: totalLen,
-            strength: 1.4,
-            speed: 0.45,
-            stagger: 0,
-          },
-        );
-        if (video.music !== undefined) {
-          newMotions.push({
-            id: generateId(),
-            kind: 'pulse',
-            targets: [bgId],
-            start: round2(baseStart),
-            length: totalLen,
-            strength: 0.35,
-            speed: 1,
-            stagger: 0,
-          });
-        }
-      }
-
       workspace.applySceneAndCamera(
         nextItems,
         [group],
         [...baseCamera, ...newShots],
         [...baseMotions, ...newMotions],
+        parsedBackdrop,
       );
 
       return {
         tiles: orderedIds.length,
         columns,
         rows,
-        heroes: rawHeroes,
-        animatedBackground: animateBackground,
+        heroes: heroEntries.map((e) => e.photo),
+        captions: captionItems.length,
+        backdrop: parsedBackdrop ?? null,
         shots: newShots.length,
         start: round2(baseStart),
         length: totalLen,

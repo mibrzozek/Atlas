@@ -13,8 +13,17 @@
  */
 
 import { Crop, cropFromRow, cropOf } from './crop';
+import { isBackdropKind, isBackdropPalette, VideoBackdrop } from './video-backdrop';
 import { isMotionKind, Motion, motionAt, MotionTransform } from './video-motion';
 import type { Rect, Size, WorkspaceItem } from './workspace';
+
+export type { BackdropKind, BackdropPalette, VideoBackdrop } from './video-backdrop';
+export {
+  BACKDROP_KINDS,
+  BACKDROP_PALETTES,
+  isBackdropKind,
+  isBackdropPalette,
+} from './video-backdrop';
 
 /** The shapes a video is made in, for where it will be shown */
 export interface VideoFormat extends Size {
@@ -140,6 +149,8 @@ export interface VideoProject extends Size {
   fps: FrameRate;
   /** What is behind everything, where nothing is: any CSS colour */
   background: string;
+  /** Optional procedural animated backdrop drawn over `background` (aurora, topo, mesh) */
+  backdrop?: VideoBackdrop;
   /**
    * The frame of the video before it has camera stops (drawn dotted, "Video"): where the camera is
    * without them, and the first stop's shot when one is added. Made in what was in view, reshaped by a
@@ -927,6 +938,7 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
     ...size,
     fps: fps === 60 ? 60 : 30,
     background: typeof background === 'string' ? background : '#000000',
+    backdrop: backdropFromRow(row.backdrop),
     frame: isRect(frame)
       ? frame
       : validCamera[0]?.frame ?? { x: 0, y: 0, width: size.width, height: size.height },
@@ -936,6 +948,23 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
     music: musicFromRow(music),
     sounds: soundsFromRow(row.sounds),
     end: isNumber(row.end) && row.end > 0 ? row.end : undefined,
+  };
+}
+
+function backdropFromRow(value: unknown): VideoBackdrop | undefined {
+  if (value === null || typeof value !== 'object') {
+    return undefined;
+  }
+  const b = value as Partial<VideoBackdrop>;
+  if (!isBackdropKind(b.kind)) {
+    return undefined;
+  }
+  return {
+    kind: b.kind,
+    ...(isBackdropPalette(b.palette) ? { palette: b.palette } : undefined),
+    ...(isNumber(b.intensity) ? { intensity: Math.min(2, Math.max(0, b.intensity)) } : undefined),
+    ...(isNumber(b.speed) ? { speed: Math.min(4, Math.max(0.1, b.speed)) } : undefined),
+    ...(isNumber(b.grain) ? { grain: Math.min(1, Math.max(0, b.grain)) } : undefined),
   };
 }
 
