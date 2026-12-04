@@ -41,9 +41,9 @@ const SPREAD_LABEL: Record<BackdropKind, string> = {
 };
 
 const DEFAULT_COUNT: Record<BackdropKind, number> = {
-  aurora: 5,
+  aurora: 6,
   topo: 9,
-  mesh: 4,
+  mesh: 5,
 };
 
 /**
@@ -352,14 +352,33 @@ const BackdropPreview = ({
   previewMode: 'hero' | 'grid';
   onChangePreviewMode: (mode: 'hero' | 'grid') => void;
 }) => {
+  const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const timeRef = useRef(0);
+  const [stageSize, setStageSize] = useState({ w: 280, h: 240 });
 
-  // Fit preview box neatly into 148×148 preserving the video's aspect ratio
+  useEffect(() => {
+    const el = stageRef.current;
+    if (el === null) {
+      return;
+    }
+    const updateSize = () => {
+      const w = Math.max(120, Math.floor(el.clientWidth));
+      const h = Math.max(160, Math.floor(el.clientHeight));
+      setStageSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Fill as much of the stage as possible while keeping the video's exact aspect ratio
   const aspect = width > 0 && height > 0 ? width / height : 9 / 16;
-  const maxBox = 148;
-  const displayW = aspect >= 1 ? maxBox : Math.max(54, Math.round(maxBox * aspect));
-  const displayH = aspect >= 1 ? Math.max(54, Math.round(maxBox / aspect)) : maxBox;
+  const availW = Math.max(80, stageSize.w - 8);
+  const availH = Math.max(120, stageSize.h - 34);
+  const displayW = availW / availH > aspect ? Math.max(60, Math.round(availH * aspect)) : availW;
+  const displayH = availW / availH > aspect ? availH : Math.max(60, Math.round(availW / aspect));
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -410,7 +429,7 @@ const BackdropPreview = ({
   }, [displayW, displayH, background, backdrop, isPlaying, previewMode]);
 
   return (
-    <div className="workspace-backdrop-preview-col">
+    <div ref={stageRef} className="workspace-backdrop-preview-col">
       <canvas
         ref={canvasRef}
         className="workspace-backdrop-preview"

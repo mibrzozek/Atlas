@@ -1,10 +1,13 @@
 /**
  * Procedural animated video backdrops (Spotify Wrapped–inspired):
- *  - `aurora`: deep matte charcoal + drifting ambient edge-glow + billowing chromatic light ribbons
- *    that automatically soften during spotlight grid scans and bloom on hero reveals.
- *  - `topo`: animated undulating topographic contour waves over deep nebula glow.
- *  - `mesh`: smoothly morphing organic fluid gradient mesh.
+ *  - `aurora`: deep matte charcoal + drifting ambient edge-glow + organic tapered liquid-prism
+ *    light ribbons with smooth multi-stop spectral gradients that billow like northern lights,
+ *    automatically softening during spotlight grid scans and blooming on hero reveals.
+ *  - `topo`: animated undulating luminous topographic contour bands over deep nebula glow.
+ *  - `mesh`: smoothly morphing organic multi-layered fluid gradient mesh with soft highlights.
  *
+ * All procedural geometry is generated in a circumscribed square frame (`D = hypot(width, height)`)
+ * around the canvas center so any `angle` (-180°..180°) rotates seamlessly with zero clipping.
  * 100% deterministic at any timestamp `time`: live 60fps preview, contact strips, and MP4 export
  * render pixel-identically.
  */
@@ -28,15 +31,15 @@ export const BACKDROP_PALETTE_DEFAULTS: Record<
 > = {
   wrapped: {
     baseColor: '#111012',
-    colors: ['#ff344c', '#ffa826', '#60ff8a', '#24d6ff', '#3e4eff'],
+    colors: ['#ff344c', '#ff9e2c', '#68ff96', '#24d8ff', '#3a4dff'],
   },
   emerald: {
     baseColor: '#05110e',
-    colors: ['#26e8a8', '#18c698', '#6effc6', '#169eba', '#0e6c58'],
+    colors: ['#26e8a8', '#18c698', '#78ffd0', '#18a6c4', '#0e6c58'],
   },
   coral: {
     baseColor: '#16090b',
-    colors: ['#ff4a3e', '#ff9238', '#c42a60', '#ffcc70', '#ff5c8a'],
+    colors: ['#ff4a3e', '#ff9238', '#d42c66', '#ffd078', '#ff5c8a'],
   },
   lavender: {
     baseColor: '#0e0918',
@@ -63,9 +66,9 @@ export interface VideoBackdrop {
   blur?: number;
   /** Element count (ribbons / contour lines / blobs), 2 to 12 */
   count?: number;
-  /** Stroke thickness / orb size multiplier, 0.3 to 2.5 (default 1) */
+  /** Ribbon thickness / contour spacing / orb size multiplier, 0.3 to 2.5 (default 1) */
   scale?: number;
-  /** Prism separation / wave amplitude / orbit spread, 0 to 2 (default 1) */
+  /** Spectral spread / wave amplitude / orbit spread, 0 to 2 (default 1) */
   spread?: number;
   /** Orientation rotation in degrees, -180 to 180 (default 0) */
   angle?: number;
@@ -194,7 +197,7 @@ export function drawVideoBackdrop(
   const intensity = clamp(backdrop.intensity ?? 1, 0, 2);
   const speed = clamp(backdrop.speed ?? 1, 0.1, 4);
   const blur = clamp(backdrop.blur ?? 1, 0, 2);
-  const defaultCount = backdrop.kind === 'topo' ? 9 : backdrop.kind === 'mesh' ? 4 : 5;
+  const defaultCount = backdrop.kind === 'topo' ? 9 : backdrop.kind === 'mesh' ? 5 : 6;
   const count = Math.round(clamp(backdrop.count ?? defaultCount, 2, 12));
   const scale = clamp(backdrop.scale ?? 1, 0.3, 2.5);
   const spread = clamp(backdrop.spread ?? 1, 0, 2);
@@ -244,9 +247,30 @@ export function drawVideoBackdrop(
 }
 
 /**
- * Spotify Wrapped–style chromatic aurora:
- *  - Matte dark base + drifting warm ambient edge-glow pools
- *  - Multi-band chromatic light ribbons rendered with separated prism offsets and soft blur
+ * Sets up a centered, rotated square coordinate space of side `D = hypot(width, height)`
+ * covering the entire viewport at any `angle` (-180..180°). Returns `D` and half-diagonal `R`.
+ */
+function enterRotatedSquare(
+  context: BackdropContext,
+  width: number,
+  height: number,
+  angle: number,
+): { D: number; R: number } {
+  const D = Math.hypot(width, height);
+  const R = D * 0.5;
+  context.translate(width * 0.5, height * 0.5);
+  if (angle !== 0) {
+    context.rotate((angle * Math.PI) / 180);
+  }
+  return { D, R };
+}
+
+/**
+ * Spotify Wrapped–style liquid-prism chromatic aurora:
+ *  - Matte dark base + warm drifting ambient edge-glow pools (always present, subtle during grid scans)
+ *  - Tapered organic S-curve light petals filled with continuous multi-stop spectral gradients
+ *    (coral -> amber -> mint -> cyan -> cobalt) and soft chromatic halo, billowing across the
+ *    circumscribed rotated frame so any angle looks seamless.
  */
 function drawAurora(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
@@ -254,35 +278,38 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
   context.fillStyle = baseColor;
   context.fillRect(0, 0, width, height);
 
-  // Soft ambient edge-glow pools derived from palette colors
-  const edgeWash = clamp(0.65 + 0.35 * (1 - bloom), 0.4, 1) * intensity;
+  const minSide = Math.min(width, height);
+  const { D, R } = enterRotatedSquare(context, width, height, angle);
+
+  // 1. Soft ambient edge-glow pools in rotated circumscribed space
+  const edgeWash = clamp(0.68 + 0.32 * (1 - bloom), 0.4, 1) * intensity;
   const c0 = colors[0];
-  const cLast = colors[colors.length - 1];
   const cMid = colors[Math.floor(colors.length / 2)];
+  const cLast = colors[colors.length - 1];
   const pools = [
     {
-      cx: width * (0.04 + 0.08 * Math.sin(t * 0.29 + seed)),
-      cy: height * (0.24 + 0.1 * Math.cos(t * 0.21 + seed)),
-      r: width * 0.95,
-      color: hexToRgba(c0, 0.22 * edgeWash),
+      cx: -R * (0.48 + 0.1 * Math.sin(t * 0.27 + seed)),
+      cy: -R * (0.18 + 0.12 * Math.cos(t * 0.21 + seed)),
+      r: D * 0.58,
+      color: hexToRgba(c0, 0.24 * edgeWash),
     },
     {
-      cx: width * (0.96 + 0.07 * Math.cos(t * 0.25 + seed * 0.7)),
-      cy: height * (0.68 + 0.09 * Math.sin(t * 0.27 + seed * 0.7)),
-      r: width * 1.05,
-      color: hexToRgba(c0, 0.19 * edgeWash),
+      cx: R * (0.46 + 0.09 * Math.cos(t * 0.24 + seed * 0.7)),
+      cy: R * (0.22 + 0.11 * Math.sin(t * 0.26 + seed * 0.7)),
+      r: D * 0.6,
+      color: hexToRgba(c0, 0.21 * edgeWash),
     },
     {
-      cx: width * (0.5 + 0.14 * Math.sin(t * 0.19 + 1.2 + seed)),
-      cy: height * (0.96 + 0.05 * Math.cos(t * 0.23 + seed)),
-      r: width * 0.85,
-      color: hexToRgba(cLast, 0.16 * edgeWash),
+      cx: R * (0.12 * Math.sin(t * 0.19 + 1.4 + seed)),
+      cy: R * (0.58 + 0.06 * Math.cos(t * 0.23 + seed)),
+      r: D * 0.52,
+      color: hexToRgba(cLast, 0.18 * edgeWash),
     },
     {
-      cx: width * (0.5 + 0.12 * Math.cos(t * 0.22 + seed)),
-      cy: height * (0.1 + 0.05 * Math.sin(t * 0.31 + seed)),
-      r: width * 0.75,
-      color: hexToRgba(cMid, 0.1 * edgeWash * bloom),
+      cx: R * (0.16 * Math.cos(t * 0.22 + seed)),
+      cy: -R * (0.48 + 0.06 * Math.sin(t * 0.3 + seed)),
+      r: D * 0.46,
+      color: hexToRgba(cMid, 0.16 * edgeWash * bloom),
     },
   ];
 
@@ -293,57 +320,117 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
     grad.addColorStop(0, pool.color);
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     context.fillStyle = grad;
-    context.fillRect(0, 0, width, height);
+    context.fillRect(-R, -R, D, D);
+  }
+  context.restore();
+
+  // 2. Tapered organic liquid-prism aurora petals (upper sweeping fan, clean lower caption zone)
+  const ribbonAlpha = clamp(bloom * intensity * (1 + 0.16 * kick), 0, 1.35);
+  if (ribbonAlpha <= 0.02) {
+    return;
   }
 
-  // Undulating chromatic aurora ribbons across upper third
-  const ribbonAlpha = clamp(bloom * intensity * (1 + 0.16 * kick), 0, 1.35);
-  if (ribbonAlpha > 0.02) {
-    if (angle !== 0) {
-      context.translate(width / 2, height / 2);
-      context.rotate((angle * Math.PI) / 180);
-      context.translate(-width / 2, -height / 2);
-    }
-    const blurPx = Math.round(width * 0.028 * blur);
-    context.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
-    context.lineCap = 'round';
-    context.lineJoin = 'round';
-    context.globalCompositeOperation = 'source-over';
+  context.save();
+  const blurPx = Math.round(minSide * 0.026 * blur);
+  context.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
+  context.globalCompositeOperation = 'screen';
 
-    const bandCount = colors.length;
-    for (let i = 0; i < count; i++) {
-      const frac = count > 1 ? i / (count - 1) : 0.5;
-      const phase = i * 1.25 + 0.3 + seed * 0.73;
-      const baseX0 = width * (-0.18 + frac * 0.96 + 0.06 * Math.sin(t * 0.52 + phase));
-      const baseY0 = height * (-0.06 + 0.03 * Math.cos(t * 0.44 + phase));
-      const baseX1 = width * (0.24 + frac * 0.92 + 0.08 * Math.sin(t * 0.58 + phase + 1.1));
-      const baseY1 =
-        height * (0.27 + 0.06 * Math.sin(t * 0.64 + phase) - Math.abs(frac - 0.5) * 0.06);
-      const cx1 = (baseX0 + baseX1) * 0.5 + width * 0.16 * Math.sin(t * 0.76 + phase + 0.6);
-      const cy1 = (baseY0 + baseY1) * 0.5 + height * 0.05 * Math.cos(t * 0.62 + phase);
-      const baseWidth = width * (0.048 + 0.014 * Math.sin(t * 0.85 + phase)) * scale;
+  // Draw `count` organic billowing tapered ribbons fanning across the upper hemisphere of the square
+  const segs = 22;
+  for (let i = 0; i < count; i++) {
+    const frac = count > 1 ? i / (count - 1) : 0.5;
+    const phase = i * 1.18 + 0.35 + seed * 0.71;
 
-      for (let b = 0; b < bandCount; b++) {
-        const bf = bandCount > 1 ? (b / (bandCount - 1)) * 2 - 1 : 0; // -1 .. +1
-        const ox = width * 0.054 * bf * spread;
-        const oy = height * 0.017 * bf * spread;
-        const wMult = 1.06 - (b / Math.max(1, bandCount)) * 0.3;
-        context.globalAlpha = clamp(ribbonAlpha * (0.72 + 0.24 * Math.sin(t * 0.65 + phase)), 0, 1);
-        context.strokeStyle = hexToRgba(colors[b], 0.78);
-        context.lineWidth = Math.max(2, baseWidth * wMult);
-        context.beginPath();
-        context.moveTo(baseX0 + ox, baseY0 + oy);
-        context.quadraticCurveTo(cx1 + ox, cy1 + oy, baseX1 + ox, baseY1 + oy);
-        context.stroke();
+    // Sweeping diagonal-curved spine covering both 9:16 and rotated square frames cleanly
+    const x0 = -R * 0.68 + frac * R * 1.18 + R * 0.08 * Math.sin(t * 0.46 + phase);
+    const y0 = -R * 0.96 + R * 0.05 * Math.cos(t * 0.39 + phase);
+    const x1 = -R * 0.34 + frac * R * 1.16 + R * 0.1 * Math.sin(t * 0.54 + phase + 1.2);
+    const y1 =
+      -R * (0.06 + 0.14 * Math.abs(frac - 0.5)) +
+      R * 0.09 * Math.sin(t * 0.62 + phase) * (0.65 + 0.35 * spread);
+
+    // S-curve cubic control points for graceful organic cloth-like drape
+    const c1x = lerp(x0, x1, 0.33) + R * 0.18 * spread * Math.sin(t * 0.68 + phase + 0.5);
+    const c1y = lerp(y0, y1, 0.33) + R * 0.07 * Math.cos(t * 0.52 + phase);
+    const c2x = lerp(x0, x1, 0.68) - R * 0.16 * spread * Math.cos(t * 0.61 + phase + 1.1);
+    const c2y = lerp(y0, y1, 0.68) + R * 0.08 * Math.sin(t * 0.57 + phase + 0.8);
+
+    const maxHalfW = minSide * (0.105 + 0.028 * Math.sin(t * 0.75 + phase)) * scale;
+
+    // Sample the spine and build left/right tapered ribbon contours
+    const leftX: number[] = [];
+    const leftY: number[] = [];
+    const rightX: number[] = [];
+    const rightY: number[] = [];
+    let midX = 0;
+    let midY = 0;
+    let midNx = 1;
+    let midNy = 0;
+
+    for (let s = 0; s <= segs; s++) {
+      const u = s / segs;
+      const pt = cubicPoint(x0, y0, c1x, c1y, c2x, c2y, x1, y1, u);
+      const tan = cubicTangent(x0, y0, c1x, c1y, c2x, c2y, x1, y1, u);
+      const tLen = Math.hypot(tan.x, tan.y) || 1;
+      const nx = -tan.y / tLen;
+      const ny = tan.x / tLen;
+      // Traveling ripple wave along the ribbon spine
+      const ripple = Math.sin(u * Math.PI * 2.4 - t * 1.15 + phase) * minSide * 0.018 * spread;
+      const px = pt.x + nx * ripple;
+      const py = pt.y + ny * ripple;
+      // Smooth organic petal taper: fuller near upper-mid, tapering softly to glowing tips
+      const env = Math.sin(u * Math.PI) * (0.65 + 0.35 * Math.sin(u * Math.PI * 0.7 + 0.3));
+      const hw = maxHalfW * env;
+      leftX.push(px + nx * hw);
+      leftY.push(py + ny * hw);
+      rightX.push(px - nx * hw);
+      rightY.push(py - ny * hw);
+      if (s === Math.floor(segs / 2)) {
+        midX = px;
+        midY = py;
+        midNx = nx;
+        midNy = ny;
       }
     }
-    context.filter = 'none';
+
+    // Continuous spectral gradient across the ribbon width (transparent -> coral -> amber -> mint -> cyan -> cobalt -> transparent)
+    const gradSpan = maxHalfW * (1.1 + 0.45 * spread);
+    const grad = context.createLinearGradient(
+      midX - midNx * gradSpan,
+      midY - midNy * gradSpan,
+      midX + midNx * gradSpan,
+      midY + midNy * gradSpan,
+    );
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    const nColors = colors.length;
+    for (let c = 0; c < nColors; c++) {
+      const stop = 0.08 + (c / Math.max(1, nColors - 1)) * 0.84;
+      const edgeBoost = c === 0 || c === nColors - 1 ? 0.92 : 0.78;
+      grad.addColorStop(stop, hexToRgba(colors[c], edgeBoost));
+    }
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+    context.globalAlpha = clamp(ribbonAlpha * (0.68 + 0.28 * Math.sin(t * 0.6 + phase)), 0, 1);
+    context.fillStyle = grad;
+    context.beginPath();
+    context.moveTo(leftX[0], leftY[0]);
+    for (let s = 1; s <= segs; s++) {
+      context.lineTo(leftX[s], leftY[s]);
+    }
+    for (let s = segs; s >= 0; s--) {
+      context.lineTo(rightX[s], rightY[s]);
+    }
+    context.closePath();
+    context.fill();
   }
+  context.filter = 'none';
   context.restore();
 }
 
 /**
- * Animated topographic contour waves over deep nebula glow.
+ * Animated luminous topographic contour bands in a full circumscribed rotated square:
+ * layered soft glowing terrain bands + crisp harmonic elevation lines spanning edge-to-edge
+ * at any angle (-180..180°).
  */
 function drawTopo(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
@@ -351,110 +438,182 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
   context.fillStyle = baseColor;
   context.fillRect(0, 0, width, height);
 
+  const minSide = Math.min(width, height);
+  const { D, R } = enterRotatedSquare(context, width, height, angle);
+
   context.save();
   context.globalCompositeOperation = 'screen';
+
+  // Nebula glow pools
   const g1 = context.createRadialGradient(
-    width * (0.25 + 0.12 * Math.sin(t * 0.35 + seed)),
-    height * (0.14 + 0.06 * Math.cos(t * 0.27 + seed)),
+    -R * (0.28 + 0.14 * Math.sin(t * 0.35 + seed)),
+    -R * (0.45 + 0.08 * Math.cos(t * 0.27 + seed)),
     0,
-    width * 0.25,
-    height * 0.14,
-    width * 0.9,
+    -R * 0.28,
+    -R * 0.45,
+    D * 0.65,
   );
-  g1.addColorStop(0, hexToRgba(colors[0], 0.32 * intensity * (0.5 + 0.5 * bloom)));
+  g1.addColorStop(0, hexToRgba(colors[0], 0.34 * intensity * (0.55 + 0.45 * bloom)));
   g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
   context.fillStyle = g1;
-  context.fillRect(0, 0, width, height);
+  context.fillRect(-R, -R, D, D);
 
   const g2 = context.createRadialGradient(
-    width * (0.82 + 0.1 * Math.cos(t * 0.31 + seed)),
-    height * (0.88 + 0.05 * Math.sin(t * 0.29 + seed)),
+    R * (0.34 + 0.12 * Math.cos(t * 0.31 + seed)),
+    R * (0.46 + 0.08 * Math.sin(t * 0.29 + seed)),
     0,
-    width * 0.82,
-    height * 0.88,
-    width * 0.85,
+    R * 0.34,
+    R * 0.46,
+    D * 0.62,
   );
-  g2.addColorStop(0, hexToRgba(colors[1 % colors.length], 0.28 * intensity));
+  g2.addColorStop(0, hexToRgba(colors[1 % colors.length], 0.3 * intensity));
   g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
   context.fillStyle = g2;
-  context.fillRect(0, 0, width, height);
+  context.fillRect(-R, -R, D, D);
 
-  if (angle !== 0) {
-    context.translate(width / 2, height / 2);
-    context.rotate((angle * Math.PI) / 180);
-    context.translate(-width / 2, -height / 2);
-  }
-  const blurPx = Math.round(width * 0.004 * Math.max(0, blur - 0.5));
+  const blurPx = Math.round(minSide * 0.006 * Math.max(0, blur - 0.5));
   if (blurPx > 0) {
     context.filter = `blur(${blurPx}px)`;
   }
 
-  const lineAlpha = clamp((0.35 + 0.45 * bloom) * intensity * (1 + 0.15 * kick), 0, 1);
-  const steps = 28;
+  const lineAlpha = clamp((0.35 + 0.48 * bloom) * intensity * (1 + 0.15 * kick), 0, 1);
+  const steps = 40;
   const lineColor = colors[2 % colors.length] ?? colors[0];
+  const fillColor = colors[0];
+
   const drawFamily = (anchorY: number, dir: number, familyCount: number) => {
     for (let i = 0; i < familyCount; i++) {
       const f = i / Math.max(1, familyCount - 1);
-      context.strokeStyle = hexToRgba(lineColor, lineAlpha * (1 - f * 0.62));
-      context.lineWidth = Math.max(1, width * (0.0028 - f * 0.0009) * scale);
-      context.beginPath();
+      const pts: Array<{ x: number; y: number }> = [];
       for (let s = 0; s <= steps; s++) {
         const u = s / steps;
-        const x = u * width;
+        const x = -R * 1.05 + u * D * 1.05;
         const wave =
-          (Math.sin(u * Math.PI * 2.1 + t * 0.65 + i * 0.28 + seed) * height * 0.032 +
-            Math.cos(u * Math.PI * 3.7 - t * 0.45 + i * 0.19 + seed) * height * 0.015) *
+          (Math.sin(u * Math.PI * 2.4 + t * 0.62 + i * 0.3 + seed) * D * 0.036 +
+            Math.cos(u * Math.PI * 4.1 - t * 0.44 + i * 0.21 + seed) * D * 0.017 +
+            Math.sin(u * Math.PI * 6.3 + t * 0.28 - i * 0.15) * D * 0.007) *
           spread;
-        const y = anchorY + dir * (i * height * 0.022 * scale) + wave;
+        const y = anchorY + dir * (i * D * 0.026 * scale) + wave;
+        pts.push({ x, y });
+      }
+
+      // Soft translucent elevation fill under the outermost contours for dimensional depth
+      if (i % 2 === 0) {
+        context.fillStyle = hexToRgba(fillColor, lineAlpha * 0.065 * (1 - f * 0.6));
+        context.beginPath();
+        context.moveTo(pts[0].x, anchorY - dir * D * 0.15);
+        for (const pt of pts) {
+          context.lineTo(pt.x, pt.y);
+        }
+        context.lineTo(pts[pts.length - 1].x, anchorY - dir * D * 0.15);
+        context.closePath();
+        context.fill();
+      }
+
+      // Crisp glowing contour ridge
+      context.strokeStyle = hexToRgba(
+        i % 3 === 0 ? colors[0] : lineColor,
+        lineAlpha * (1 - f * 0.58),
+      );
+      context.lineWidth = Math.max(1, minSide * (0.0032 - f * 0.001) * scale);
+      context.beginPath();
+      for (let s = 0; s < pts.length; s++) {
         if (s === 0) {
-          context.moveTo(x, y);
+          context.moveTo(pts[s].x, pts[s].y);
         } else {
-          context.lineTo(x, y);
+          context.lineTo(pts[s].x, pts[s].y);
         }
       }
       context.stroke();
     }
   };
-  drawFamily(height * 0.04, 1, count);
-  drawFamily(height * 0.96, -1, Math.max(2, count - 1));
+  drawFamily(-R * 0.58, 1, count);
+  drawFamily(R * 0.58, -1, Math.max(2, count - 1));
   context.filter = 'none';
   context.restore();
 }
 
 /**
- * Smoothly morphing multi-orb fluid gradient mesh.
+ * Rich organic multi-layer fluid gradient mesh in a full circumscribed rotated square:
+ * deep ambient base blobs + luminous orbiting liquid-glass highlights.
  */
 function drawMesh(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick } = p;
   context.fillStyle = baseColor;
   context.fillRect(0, 0, width, height);
 
+  const minSide = Math.min(width, height);
+  const { D, R } = enterRotatedSquare(context, width, height, angle);
+
   context.save();
-  if (angle !== 0) {
-    context.translate(width / 2, height / 2);
-    context.rotate((angle * Math.PI) / 180);
-    context.translate(-width / 2, -height / 2);
-  }
-  const blurPx = Math.round(width * 0.025 * Math.max(0, blur - 0.4));
+  const blurPx = Math.round(minSide * 0.032 * Math.max(0, blur - 0.2));
   if (blurPx > 0) {
     context.filter = `blur(${blurPx}px)`;
   }
   context.globalCompositeOperation = 'screen';
-  context.globalAlpha = clamp(intensity * (0.85 + 0.15 * kick), 0, 1);
+  context.globalAlpha = clamp(intensity * (0.88 + 0.14 * kick), 0, 1);
+
   for (let i = 0; i < count; i++) {
     const color = colors[i % colors.length];
+    const nextColor = colors[(i + 1) % colors.length];
     const phase = i * 1.67 + 0.5 + seed * 0.91;
-    const cx = width * (0.5 + 0.36 * spread * Math.sin(t * (0.34 + i * 0.07) + phase));
-    const cy = height * (0.5 + 0.34 * spread * Math.cos(t * (0.29 + i * 0.06) + phase * 1.3));
-    const r = Math.max(width, height) * (0.46 + 0.08 * Math.sin(t * 0.5 + phase)) * scale;
-    const grad = context.createRadialGradient(cx, cy, 0, cx, cy, Math.max(10, r));
-    grad.addColorStop(0, hexToRgba(color, 0.62));
+    const cx = R * 0.52 * spread * Math.sin(t * (0.32 + i * 0.065) + phase);
+    const cy = R * 0.52 * spread * Math.cos(t * (0.27 + i * 0.055) + phase * 1.3);
+    const r = D * (0.36 + 0.07 * Math.sin(t * 0.48 + phase)) * scale;
+    const grad = context.createRadialGradient(
+      cx - r * 0.14,
+      cy - r * 0.14,
+      0,
+      cx,
+      cy,
+      Math.max(12, r),
+    );
+    grad.addColorStop(0, hexToRgba(color, 0.72));
+    grad.addColorStop(0.55, hexToRgba(nextColor, 0.32));
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     context.fillStyle = grad;
-    context.fillRect(0, 0, width, height);
+    context.fillRect(-R, -R, D, D);
   }
   context.filter = 'none';
   context.restore();
+}
+
+function cubicPoint(
+  x0: number,
+  y0: number,
+  c1x: number,
+  c1y: number,
+  c2x: number,
+  c2y: number,
+  x1: number,
+  y1: number,
+  u: number,
+): { x: number; y: number } {
+  const m = 1 - u;
+  const m2 = m * m;
+  const u2 = u * u;
+  return {
+    x: m2 * m * x0 + 3 * m2 * u * c1x + 3 * m * u2 * c2x + u2 * u * x1,
+    y: m2 * m * y0 + 3 * m2 * u * c1y + 3 * m * u2 * c2y + u2 * u * y1,
+  };
+}
+
+function cubicTangent(
+  x0: number,
+  y0: number,
+  c1x: number,
+  c1y: number,
+  c2x: number,
+  c2y: number,
+  x1: number,
+  y1: number,
+  u: number,
+): { x: number; y: number } {
+  const m = 1 - u;
+  return {
+    x: 3 * m * m * (c1x - x0) + 6 * m * u * (c2x - c1x) + 3 * u * u * (x1 - c2x),
+    y: 3 * m * m * (c1y - y0) + 6 * m * u * (c2y - c1y) + 3 * u * u * (y1 - c2y),
+  };
 }
 
 let grainTile: HTMLCanvasElement | undefined;
