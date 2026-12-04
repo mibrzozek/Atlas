@@ -2126,32 +2126,50 @@ export function installDirector(rootStore: RootStore): void {
         return base;
       });
 
-      // Build optional staggered captions beneath each hero (Spotify Wrapped rank / title / subtitle)
+      // Compute each hero's full uncropped rect centered on its square tile so camera framing and
+      // captions align perfectly once the hero unfurls to its natural aspect ratio
+      const aspectById = new Map(images.map((item) => [item.id, item.imageAspect]));
+      const fullRectOf = (pid: string): Rect => {
+        const rect = tileRects.get(pid)!;
+        const imgAspect = aspectById.get(pid) ?? 1;
+        const fullW = imgAspect >= 1 ? rect.height * imgAspect : rect.width;
+        const fullH = imgAspect >= 1 ? rect.height : rect.width / Math.max(0.1, imgAspect);
+        return {
+          x: rect.x + (rect.width - fullW) / 2,
+          y: rect.y + (rect.height - fullH) / 2,
+          width: fullW,
+          height: fullH,
+        };
+      };
+
+      // Build optional staggered captions beneath each hero's full uncropped frame
       const captionItems: WorkspaceItem[] = [];
       const captionIdsByHero = new Map<string, string[]>();
       let nextZ = frontZ(nextItems);
       for (const entry of heroEntries) {
+        const fullRect = fullRectOf(entry.id);
+        const refSize = Math.max(fullRect.width, tileSize);
         const lines: Array<{ text: string; size: number; color: string; gapAfter: number }> = [];
         if (entry.rank) {
           lines.push({
             text: entry.rank,
-            size: Math.max(12, Math.round(tileSize * 0.068)),
+            size: Math.max(12, Math.round(refSize * 0.052)),
             color: '#ff8a98',
-            gapAfter: tileSize * 0.03,
+            gapAfter: refSize * 0.024,
           });
         }
         if (entry.title) {
           lines.push({
             text: entry.title,
-            size: Math.max(16, Math.round(tileSize * 0.112)),
+            size: Math.max(16, Math.round(refSize * 0.088)),
             color: '#ffa3ae',
-            gapAfter: tileSize * 0.035,
+            gapAfter: refSize * 0.028,
           });
         }
         if (entry.subtitle) {
           lines.push({
             text: entry.subtitle,
-            size: Math.max(11, Math.round(tileSize * 0.056)),
+            size: Math.max(11, Math.round(refSize * 0.044)),
             color: '#e5d4d8',
             gapAfter: 0,
           });
@@ -2159,9 +2177,8 @@ export function installDirector(rootStore: RootStore): void {
         if (lines.length === 0) {
           continue;
         }
-        const rect = tileRects.get(entry.id)!;
-        const heroCenterX = rect.x + rect.width / 2;
-        let yCursor = rect.y + rect.height + tileSize * 0.095;
+        const heroCenterX = fullRect.x + fullRect.width / 2;
+        let yCursor = fullRect.y + fullRect.height + refSize * 0.075;
         const ids: string[] = [];
         for (const line of lines) {
           const textWidth = Math.max(20, workspaceStore.measureText(line.text, line.size));
@@ -2212,7 +2229,7 @@ export function installDirector(rootStore: RootStore): void {
 
       heroIds.forEach((hid, i) => {
         const isFirst = i === 0;
-        const heroFrame = frameAround(tileRects.get(hid)!, aspect, heroRoom);
+        const heroFrame = frameAround(fullRectOf(hid), aspect, heroRoom);
         const leadIn = isFirst ? 0 : zoomOutTime;
         const gridShotLen = round2(leadIn + sweepTime);
         const heroShotLen = round2(zoomTime + holdTime);
@@ -2244,6 +2261,7 @@ export function installDirector(rootStore: RootStore): void {
           targets: orderedIds,
           focus: hid,
           ...(isFirst ? undefined : { from: heroIds[i - 1] }),
+          ...(holdTime > 0 ? { hold: round2(holdTime) } : undefined),
           start: round2(cursor),
           length: spotlightLen,
           strength,
@@ -2252,19 +2270,6 @@ export function installDirector(rootStore: RootStore): void {
         });
 
         if (holdTime > 0) {
-          const others = orderedIds.filter((pid) => pid !== hid);
-          if (others.length > 0) {
-            newMotions.push({
-              id: generateId(),
-              kind: 'hide',
-              targets: others,
-              start: round2(cursor + spotlightLen - 0.2),
-              length: round2(holdTime + 0.4),
-              strength: 1,
-              speed: 1,
-              stagger: 0,
-            });
-          }
           const captionIds = captionIdsByHero.get(hid);
           if (captionIds !== undefined && captionIds.length > 0) {
             const capStart = round2(cursor + spotlightLen - 0.12);

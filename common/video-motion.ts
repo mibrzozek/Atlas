@@ -89,6 +89,8 @@ export interface Motion {
   focus?: string;
   /** Optional previous hero id for chained `spotlight` sweeps: fades the grid back in from it */
   from?: string;
+  /** Optional hold duration (seconds) after `spotlight` finishes zooming in, keeping hero uncropped & isolated */
+  hold?: number;
 }
 
 /** Spatial bounds of an object needed by spatial motions like `spotlight` */
@@ -109,6 +111,8 @@ export interface MotionTransform {
   rotation: number;
   /** How much it is seen: 0 to 1 */
   opacity: number;
+  /** Optional 0..1 uncrop progress (expands a cropped image symmetrically around its center to full frame) */
+  uncrop?: number;
 }
 
 export const STILL: MotionTransform = { dx: 0, dy: 0, scale: 1, rotation: 0, opacity: 1 };
@@ -188,6 +192,9 @@ export function motionAt(
       result.scale *= one.scale;
       result.rotation += one.rotation;
       result.opacity *= one.opacity;
+      if (one.uncrop !== undefined && one.uncrop > (result.uncrop ?? 0)) {
+        result.uncrop = one.uncrop;
+      }
       continue;
     }
     const start = motion.start + place * motion.stagger;
@@ -240,10 +247,16 @@ function spotlightAt(
   poses?: ReadonlyMap<string, MotionBox>,
 ): MotionTransform {
   const { length, strength, targets } = motion;
-  if (into < 0 || into > length || length <= 0 || poses === undefined) {
+  const hold = motion.hold ?? 0;
+  if (into < 0 || into > length + hold || length <= 0 || poses === undefined) {
     return STILL;
   }
   const focusId = motion.focus ?? targets[targets.length - 1];
+  const isHero = id === focusId;
+  // Hold phase after zoom-in: hero stays centered, isolated, and fully uncropped; others stay hidden
+  if (into > length) {
+    return isHero ? { ...STILL, uncrop: 1 } : { ...STILL, opacity: 0 };
+  }
   const heroBox = poses.get(focusId);
   const myBox = poses.get(id);
   if (heroBox === undefined || myBox === undefined) {
@@ -286,14 +299,13 @@ function spotlightAt(
   const radius = pitch * 1.65;
 
   const u = Math.min(1, Math.max(0, into / length));
-  const isHero = id === focusId;
 
   const hasFrom = fromBox !== undefined;
   const emergeEnd = hasFrom ? 0.24 : 0;
   const sweepEnd = hasFrom ? 0.66 : 0.56;
   const swellEnd = hasFrom ? 0.84 : 0.8;
 
-  // Phase 0 (chained only): Re-emerge grid around previous hero as camera zooms back out
+  // Phase 0 (chained only): Re-emerge grid around previous hero as camera zooms back out & re-crops it
   if (hasFrom && u <= emergeEnd) {
     const fx = fromBox.x + fromBox.width / 2;
     const fy = fromBox.y + fromBox.height / 2;
@@ -306,6 +318,7 @@ function spotlightAt(
       dy: lerp(0, target.dy, r),
       scale: lerp(wasFrom ? 1 : 0.45, target.scale, r),
       opacity: lerp(wasFrom ? 1 : 0, target.opacity, r),
+      ...(wasFrom ? { uncrop: 1 - r } : undefined),
     };
   }
 
@@ -370,10 +383,10 @@ function spotlightAt(
     };
   }
 
-  // Phase 3: Solo isolation & settle into camera zoom
+  // Phase 3: Solo isolation, settle into camera zoom, and smoothly uncrop hero to full frame
   const q = cubicOut((u - swellEnd) / (1 - swellEnd));
   if (isHero) {
-    return { ...STILL, scale: lerp(swellPeak, 1, q), opacity: 1 };
+    return { ...STILL, scale: lerp(swellPeak, 1, q), opacity: 1, uncrop: q };
   }
   const rep = lerp(0.45, 0.65, q) * strength * g * Math.min(1, dist / pitch);
   return {

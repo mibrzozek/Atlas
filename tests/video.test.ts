@@ -802,4 +802,47 @@ describe('lock shot to layer', () => {
     const stored = videoFromRow(JSON.parse(JSON.stringify(withBackdrop)))!;
     expect(stored.backdrop).toEqual(withBackdrop.backdrop);
   });
+
+  it('smoothly uncrops a square spotlight hero symmetrically to its full frame and holds it uncropped', () => {
+    const landscapeTile = {
+      ...image('hero', 100),
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 200,
+      imageAspect: 1.5, // 3:2 landscape cropped to 1:1 square
+    };
+    const otherTile = {
+      ...image('other', 400),
+      x: 400,
+      y: 100,
+      width: 200,
+      height: 200,
+      imageAspect: 1,
+    };
+    const spot = {
+      ...motion('spotlight', ['hero', 'other'], 0, 2),
+      focus: 'hero',
+      hold: 1.5,
+    };
+    const video = { ...newVideo(view), motions: [spot] };
+
+    // Mid-sweep: still 1:1 square
+    const sweepState = stateAt(video, [landscapeTile, otherTile], 0.5).objects.get('hero')!;
+    expect(sweepState.width).toBeCloseTo(200, 3);
+    expect(sweepState.height).toBeCloseTo(200, 3);
+
+    // During hold (t = 2.5): expanded symmetrically around center (200, 200) to 300x200 full frame
+    const holdHero = stateAt(video, [landscapeTile, otherTile], 2.5).objects.get('hero')!;
+    const holdOther = stateAt(video, [landscapeTile, otherTile], 2.5).objects.get('other')!;
+    expect(holdHero.width).toBeCloseTo(300, 3);
+    expect(holdHero.height).toBeCloseTo(200, 3);
+    expect(holdHero.x + holdHero.width / 2).toBeCloseTo(200, 3);
+    expect(holdHero.y + holdHero.height / 2).toBeCloseTo(200, 3);
+    expect(holdHero.crop).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+    expect(holdOther.opacity).toBe(0);
+
+    // Round-trips `hold` through storage
+    expect(videoFromRow(JSON.parse(JSON.stringify(video)))!.motions[0].hold).toBe(1.5);
+  });
 });

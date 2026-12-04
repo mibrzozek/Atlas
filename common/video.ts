@@ -509,12 +509,39 @@ export function stateAt(
   beats: readonly number[] = videoBeats(video),
 ): VideoState {
   const poses = layoutAt(video, items, time);
+  const imageItemById = new Map<string, Extract<WorkspaceItem, { kind: 'image' }>>();
+  for (const item of items) {
+    if (item.kind === 'image') {
+      imageItemById.set(item.id, item);
+    }
+  }
   const objects = new Map<string, PosedObject>();
   // Motions in order: the place of each object among the targets of a motion staggers it
   for (const [id, pose] of poses) {
-    objects.set(id, { ...pose, ...motionAt(video.motions, id, time, beats, poses) });
-    const object = objects.get(id)!;
+    const m = motionAt(video.motions, id, time, beats, poses);
+    const object: PosedObject = { ...pose, ...m };
     object.opacity *= pose.opacity;
+    const uncrop = m.uncrop ?? 0;
+    if (uncrop > 1e-4) {
+      const imgItem = imageItemById.get(id);
+      if (imgItem !== undefined && imgItem.imageAspect > 0 && pose.width > 0 && pose.height > 0) {
+        const { imageAspect } = imgItem;
+        const currentAspect = pose.width / pose.height;
+        const fullW = imageAspect >= currentAspect ? pose.height * imageAspect : pose.width;
+        const fullH = imageAspect >= currentAspect ? pose.height : pose.width / imageAspect;
+        const u = Math.min(1, Math.max(0, uncrop));
+        const w = pose.width + (fullW - pose.width) * u;
+        const h = pose.height + (fullH - pose.height) * u;
+        const cx = pose.x + pose.width / 2;
+        const cy = pose.y + pose.height / 2;
+        object.x = cx - w / 2;
+        object.y = cy - h / 2;
+        object.width = w;
+        object.height = h;
+        object.crop = cropOf({ ...imgItem, width: w, height: h, crop: undefined });
+      }
+    }
+    objects.set(id, object);
   }
   return { frame: cameraAt(video, time), objects };
 }
@@ -934,6 +961,7 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
         ...(typeof motion.from === 'string' && motion.from.length > 0
           ? { from: motion.from }
           : undefined),
+        ...(isNumber(motion.hold) && motion.hold > 0 ? { hold: motion.hold } : undefined),
       });
     }
   }
