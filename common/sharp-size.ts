@@ -3,6 +3,9 @@ import { thumbnailMaxSize } from './config';
 /** The formats the browser can decode in a worker. Others keep being shown the way they were */
 export const SHARP_DECODABLE = new Set(['jpg', 'jpeg', 'jfif', 'png', 'webp', 'avif', 'bmp']);
 
+/** Formats without transparency: nothing shows through them, and they are handed back as JPEG, the fastest */
+export const OPAQUE_FORMATS = new Set(['jpg', 'jpeg', 'jfif', 'bmp']);
+
 /** How many pixels across the thumbnail of an image has: a small image is its own thumbnail */
 export function thumbnailWidthOf(image: { width: number; height: number }): number {
   const longest = Math.max(image.width, image.height);
@@ -13,6 +16,21 @@ export interface SharpSize {
   /** In device pixels */
   width: number;
   height: number;
+}
+
+/**
+ * The next size up from `size` in steps of half a doubling from the thumbnail, at most the image itself.
+ * Where the size changes all the time (the zoom of a workspace), the few steps are drawn once and used
+ * again, instead of another size at every stop
+ */
+export function steppedSharpSize(
+  image: { width: number; height: number },
+  size: SharpSize,
+): SharpSize {
+  const thumbnail = thumbnailWidthOf(image);
+  const steps = Math.max(1, Math.ceil(Math.log2(size.width / thumbnail) * 2 - 1e-6));
+  const width = Math.min(image.width, Math.round(thumbnail * Math.pow(2, steps / 2)));
+  return { width, height: Math.max(1, Math.round((width * image.height) / image.width)) };
 }
 
 /**

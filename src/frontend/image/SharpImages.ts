@@ -1,4 +1,4 @@
-import { SharpSize } from 'common/sharp-size';
+import { OPAQUE_FORMATS, SharpSize } from 'common/sharp-size';
 import type {
   ScreensaverImageCancel,
   ScreensaverImageRequest,
@@ -13,9 +13,6 @@ import type {
  * Here the photo is decoded in a background thread, at a fraction of its size, and scaled to exactly the
  * pixels the cell has. The gallery shows the thumbnail meanwhile and swaps this in when it is ready.
  */
-
-/** Formats without transparency: these are handed back as JPEG, which is the fastest to make */
-const OPAQUE = new Set(['jpg', 'jpeg', 'jfif', 'bmp']);
 
 const NUM_WORKERS = Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 2));
 /** How many drawn images are kept, for cells that come back into view */
@@ -153,7 +150,7 @@ class SharpImages {
         src: image.absolutePath,
         width: size.width,
         height: size.height,
-        encodeAs: OPAQUE.has(image.extension) ? 'image/jpeg' : 'image/webp',
+        encodeAs: OPAQUE_FORMATS.has(image.extension) ? 'image/jpeg' : 'image/webp',
         once: true,
       };
       worker.postMessage(request);

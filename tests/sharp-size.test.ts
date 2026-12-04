@@ -1,4 +1,4 @@
-import { getSharpSize, thumbnailWidthOf } from '../common/sharp-size';
+import { getSharpSize, steppedSharpSize, thumbnailWidthOf } from '../common/sharp-size';
 
 // A photo from a 20 megapixel camera, and the same one held upright. Thumbnails are 600 pixels at most
 const landscape = { width: 5472, height: 3648, extension: 'jpg' };
@@ -10,6 +10,25 @@ describe('thumbnailWidthOf', () => {
     expect(thumbnailWidthOf(portrait)).toBe(400);
     expect(thumbnailWidthOf({ width: 300, height: 200 })).toBe(300);
     expect(thumbnailWidthOf({ width: 0, height: 0 })).toBe(0);
+  });
+});
+
+describe('steppedSharpSize', () => {
+  it('goes up to the next of a few sizes, so nearby sizes share one', () => {
+    const of = (width: number) => steppedSharpSize(landscape, { width, height: 1 });
+    expect(of(700)).toEqual(of(840));
+    expect(of(1200)).toEqual({ width: 1200, height: 800 });
+    expect(of(1210).width).toBe(1697);
+    for (const width of [610, 999, 2500, 4000]) {
+      expect(of(width).width).toBeGreaterThanOrEqual(width);
+    }
+  });
+
+  it('is never larger than the image', () => {
+    expect(steppedSharpSize(landscape, { width: 5200, height: 3467 })).toEqual({
+      width: 5472,
+      height: 3648,
+    });
   });
 });
 

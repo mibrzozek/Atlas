@@ -2,9 +2,8 @@ import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 import { encodeFilePath } from 'common/fs';
 import { borderInsets, Crop, cropOf, innerImageRect } from 'common/crop';
-import { getSharpSize } from 'common/sharp-size';
+import { getSharpSize, OPAQUE_FORMATS, steppedSharpSize } from 'common/sharp-size';
 import {
-  Rect,
   TEXT_LINE_HEIGHT,
   WorkspaceImageItem,
   WorkspaceItem,
@@ -14,19 +13,16 @@ import { sharpImages } from '../../image/SharpImages';
 import { WorkspaceImageSource } from '../../stores/WorkspaceStore';
 import { TEXT_FONT_WEIGHT } from './measureText';
 
-/** The size of the handle for sizing something, and of the ring around what is selected, on the screen */
-const HANDLE_PIXELS = 14;
 /** How long a size has to hold before the image is drawn sharp at it, in ms */
-const SHARP_DELAY = 200;
-const RING_PIXELS = 2;
+const SHARP_DELAY = 100;
+/** A picture up to this wide is kept when a smaller one would do: zooming out a little, nothing is loaded */
+const MAX_KEPT_WIDTH = 3000;
 
 interface FrameProps {
   item: WorkspaceItem;
   /** The zoom the camera came to rest at: how many screen pixels one unit of the workspace is */
   zoom: number;
   isSelected: boolean;
-  /** Whether it has the handle for sizing it: when it is the only one selected */
-  isSizable: boolean;
   /** Whether it is being cropped: then the crop shows it, and this one is not seen */
   isCropped?: boolean;
   /** The colour of a text (`textInk`): its own, or the one that reads on the paper under it */
@@ -34,14 +30,13 @@ interface FrameProps {
 }
 
 /**
- * Something on the workspace, where it is: an image or a text in a frame that shows when it is selected
- * and has a handle for sizing it. While it is dragged or sized, `WorkspaceSurface` moves it in the page
- * directly.
+ * Something on the workspace, where it is: an image, a text or a background. While it is dragged or sized,
+ * `WorkspaceSurface` moves it in the page directly; that also draws the ring around it when it is selected.
  */
 const WorkspaceObject = memo(function WorkspaceObject(
   props: FrameProps & { source: WorkspaceImageSource | undefined },
 ) {
-  const { item, zoom, isSelected, isSizable, isCropped, source, ink } = props;
+  const { item, zoom, isSelected, isCropped, source, ink } = props;
   const element = useRef<HTMLDivElement>(null);
 
   // Drawn at its new place: the offset of the drag is done with, in the same frame
@@ -54,14 +49,14 @@ const WorkspaceObject = memo(function WorkspaceObject(
       ref={element}
       className={`workspace-object workspace-${item.kind}`}
       data-id={item.id}
+      // Its picture is on the canvas under it until it is here: seen through it meanwhile
+      data-opaque={source !== undefined && OPAQUE_FORMATS.has(source.file.extension)}
       aria-selected={isSelected}
       style={{
         left: item.x,
         top: item.y,
         width: item.width,
         height: item.height,
-        // The same width on the screen at every zoom
-        outlineWidth: isSelected ? RING_PIXELS / zoom : undefined,
         visibility: isCropped ? 'hidden' : undefined,
         background:
           item.kind === 'image' && item.border !== undefined ? item.border.color : undefined,
@@ -75,43 +70,11 @@ const WorkspaceObject = memo(function WorkspaceObject(
         // A background is its colour
         <div className="workspace-paper" style={{ background: item.color }} />
       )}
-      {isSizable && (
-        <div
-          className="workspace-resize"
-          style={{ width: HANDLE_PIXELS / zoom, height: HANDLE_PIXELS / zoom }}
-          aria-label="Drag to make it larger or smaller"
-        />
-      )}
     </div>
   );
 });
 
 export default WorkspaceObject;
-
-/**
- * Around everything that is selected, when that is more than one: a thin frame with the handle that sizes
- * them all together (`WorkspaceSurface`, the 'scale' gesture). It takes no clicks but on its handle.
- */
-export function SelectionFrame({ bounds, zoom }: { bounds: Rect; zoom: number }): JSX.Element {
-  return (
-    <div
-      className="workspace-selection-frame"
-      style={{
-        left: bounds.x,
-        top: bounds.y,
-        width: bounds.width,
-        height: bounds.height,
-        outlineWidth: RING_PIXELS / zoom,
-      }}
-    >
-      <div
-        className="workspace-resize workspace-group-resize"
-        style={{ width: HANDLE_PIXELS / zoom, height: HANDLE_PIXELS / zoom }}
-        aria-label="Drag to make what is selected larger or smaller (or Alt and the wheel)"
-      />
-    </div>
-  );
-}
 
 /**
  * Where the whole photo lies in a frame that shows the part `crop` of it, as a style: the frame cuts off
@@ -193,20 +156,24 @@ function WorkspaceText({ item, ink }: { item: WorkspaceTextItem; ink?: string })
 
 /**
  * The image drawn with as many pixels as it covers on the screen, when its thumbnail has fewer: drawn at
- * that size in the background by the workers of `SharpImages`, and from the size of the image itself on,
- * the file itself. Only swapped in once it is decoded, so that it never blinks; until then, and when it
- * becomes small again, the thumbnail.
+ * the next of a few sizes in the background by the workers of `SharpImages`, and from the size of the image
+ * itself on, the file itself. Only swapped in once it is decoded, so that it never blinks; until then, and
+ * when it becomes small again, the thumbnail. One that was drawn before is there from the start.
  */
 export function useSharpSource(
   source: WorkspaceImageSource | undefined,
   screenWidth: number,
   screenHeight: number,
 ): string | undefined {
-  const [sharpSrc, setSharpSrc] = useState<string>();
-  const size =
+  const needed =
     source !== undefined
       ? getSharpSize(source.file, screenWidth, screenHeight, 'cover', window.devicePixelRatio)
       : undefined;
+  const size = needed !== undefined ? steppedSharpSize(source!.file, needed) : undefined;
+  const [sharp, setSharp] = useState<{ src: string; width: number } | undefined>(() => {
+    const src = size !== undefined ? sharpImages.peek(source!.file.id, size) : undefined;
+    return src !== undefined ? { src, width: size!.width } : undefined;
+  });
   const isFullSize = size !== undefined && size.width >= source!.file.width;
   const sizeKey =
     size === undefined ? 'thumbnail' : isFullSize ? 'full' : `${size.width}x${size.height}`;
@@ -214,7 +181,10 @@ export function useSharpSource(
   useEffect(() => {
     if (source === undefined || size === undefined) {
       // Small again: the thumbnail, and the large picture can be let go of
-      setSharpSrc(undefined);
+      setSharp(undefined);
+      return;
+    }
+    if (sharp !== undefined && sharp.width >= size.width && sharp.width <= MAX_KEPT_WIDTH) {
       return;
     }
     let isWanted = true;
@@ -234,7 +204,7 @@ export function useSharpSource(
           preload.src = url;
           await preload.decode();
           if (isWanted) {
-            setSharpSrc(url);
+            setSharp({ src: url, width: size.width });
           }
         })
         .catch(() => undefined); // the thumbnail stays
@@ -248,5 +218,5 @@ export function useSharpSource(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, sizeKey]);
 
-  return sharpSrc;
+  return sharp?.src;
 }

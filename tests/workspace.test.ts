@@ -21,6 +21,7 @@ import {
   MIN_ZOOM,
   moveItems,
   nextGroupOrigin,
+  originFor,
   overlaps,
   panBy,
   placeGroup,
@@ -106,6 +107,24 @@ describe('the camera', () => {
     expect(zoomAt(camera, { x: 0, y: 0 }, 1e-9).zoom).toBe(MIN_ZOOM);
     expect(zoomAt(camera, { x: 0, y: 0 }, 1e9).zoom).toBe(MAX_ZOOM);
     expect(MIN_ZOOM).toBeLessThanOrEqual(1 / 1000);
+  });
+
+  it('shows all of photos nested in photos, millions of units across', () => {
+    const bounds = { x: 0, y: 0, width: 6_600_000, height: 4_800_000 };
+    const view = { width: 1400, height: 900 };
+    const seen = visibleRect(fitCamera(bounds, view), view);
+    expect(contains(seen, bounds)).toBe(true);
+  });
+
+  it('keeps the zero of the page near the camera, and moves it only when it is far', () => {
+    const origin = { x: 0, y: 0 };
+    // Far in units, but near on the screen
+    expect(originFor(origin, { x: 3_429_446, y: 174_602, zoom: 0.001 })).toBe(origin);
+    // Zoomed in there, it would be 50 million pixels away
+    const camera = { x: 3_429_446.4, y: 174_602.6, zoom: 14.7 };
+    const moved = originFor(origin, camera);
+    expect(moved).toEqual({ x: 3_429_446, y: 174_603 });
+    expect(originFor(moved, { ...camera, x: camera.x + 500 })).toBe(moved);
   });
 
   it('zooms back to where it began after the same turn of the wheel either way', () => {

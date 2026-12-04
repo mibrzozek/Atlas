@@ -11,6 +11,8 @@ import {
   LABEL_FONT_SIZE,
   MAX_ZOOM,
   MIN_DOT_SPACING,
+  originFor,
+  overlaps,
   panBy,
   PAPER_COLOR,
   PAPER_FORMATS,
@@ -40,9 +42,13 @@ import {
   movePhoto,
   zoomPhoto,
 } from 'common/crop';
+import { thumbnailMaxSize } from 'common/config';
+import { OPAQUE_FORMATS } from 'common/sharp-size';
 import { shotBefore } from 'common/video';
 import { ClientWorkspace } from '../../entities/Workspace';
+import type { WorkspaceImageSource } from '../../stores/WorkspaceStore';
 import { MAX_TILES, TileImages } from './TileImages';
+import { LARGE_SIDE, MEDIUM_SIDE, ViewPictures } from './ViewPictures';
 
 /**
  * The surface of a workspace on screen: the camera, the pointer, and everything that has to keep up with
@@ -51,6 +57,7 @@ import { MAX_TILES, TileImages } from './TileImages';
  * - the images sit in one "world" element, moved and scaled by a single CSS transform;
  * - the grid, and images that are too small on screen to be worth an element, are drawn on one canvas
  *   behind it, in the same frame;
+ * - what is selected is outlined on a canvas over everything, in pixels of the screen;
  * - images that are dragged or sized are moved in the page directly, and stored once when let go;
  * - React is only told (`onVisibleChange`) when the set of images that need an element changes.
  */
@@ -60,6 +67,20 @@ import { MAX_TILES, TileImages } from './TileImages';
  * an element for each of thousands of images would make every frame slow
  */
 const MIN_ELEMENT_PIXELS = 48;
+/**
+ * With no more than this many things on the workspace there is time for more in every frame: small images
+ * get an element too (the canvas is under the elements, so a small photo in a large one was not seen until
+ * it had one), and the pictures of all photos in view are drawn on the canvas as well, under their
+ * elements, where they are seen until the element has its own. Photos larger than their thumbnail are drawn
+ * on the canvas alone, from the pictures kept for that (`ViewPictures`): an element would decode its own
+ * again every time it came into the page, up to the whole file
+ */
+const FEW_ITEMS = 300;
+const MIN_ELEMENT_PIXELS_OF_FEW = 6;
+/** A larger picture is loaded when an image is this part of the size it is for: in time for it */
+const PICTURE_AHEAD = 0.6;
+/** How long the camera has to rest before the whole of a large photo is loaded, in ms */
+const FULL_PICTURE_REST = 700;
 /**
  * Images larger than this on screen are also drawn clipped on the canvas instead of as a DOM element:
  * a 50,000,000px scaled DOM layer inside a nested workspace causes Chromium GPU OOM crashes on rapid zoom-out
@@ -74,6 +95,18 @@ const MIN_TILE_IMAGE_PIXELS = 4;
 const OVERVIEW_SIZE = 4096;
 /** Only build/blit the 64 MB overview canvas when there are enough tiny tiles to justify it */
 const MIN_OVERVIEW_TILES = 200;
+/**
+ * The ring around what is selected, in screen pixels, and the smallest thing that gets one: of several, only
+ * what is large enough to be told apart, or far out their rings are one blue patch
+ */
+const RING_PIXELS = 2;
+const MIN_RING_PIXELS = 4;
+const MIN_RING_PIXELS_OF_SEVERAL = 32;
+const GROUP_DASH = [6, 4];
+/** Smaller than this, the handle for sizing would cover what is selected */
+const MIN_SIZABLE_PIXELS = 24;
+/** From this zoom on, the shadows of the images would be magnified into wide, slow smears: left out */
+const MAX_SHADOW_ZOOM = 2;
 /** Selected layers smaller than this on screen get a crisp screen-space beacon so they stay easy to spot */
 const TINY_SELECTION_PIXELS = 32;
 /** Padding from the viewport edge for an off-screen selection beacon, in screen pixels */
@@ -147,6 +180,13 @@ export interface SurfaceLayers {
    * over its frame on the workspace in every frame (`placeShots`), so their lines stay as thin as they are
    */
   shots: HTMLElement;
+  /**
+   * Around what is selected, over everything, in pixels of the screen (`drawSelection`): an outline in the
+   * page would be scaled by the camera, and as it is never thinner than a pixel, 15 pixels wide at 1500%
+   */
+  selection: HTMLCanvasElement;
+  /** The handle at the corner of what is selected, for sizing it */
+  handle: HTMLElement;
   /** The tools of cropping, in pixels of the screen, placed under the frame (`placeCropTools`) */
   cropTools: HTMLElement;
   /** Screen-space indicator for tiny or off-screen selected layers (`placeSelectionBeacon`) */
@@ -226,13 +266,22 @@ export class WorkspaceSurface {
   private itemsBackToFront: WorkspaceItem[] = [];
   /** Undefined when the grid is hidden */
   private grid: WorkspaceGridStyle | undefined = 'lines';
-  private colors = { line: '#888', tile: '#555' };
+  private colors = { line: '#888', tile: '#555', accent: '#08f' };
+  /** Where the page has its zero on the workspace (`originFor`) */
+  private origin: Point = { x: 0, y: 0 };
+  private readonly pictures = new ViewPictures(() => this.requestFrame());
+  private sources: ReadonlyMap<string, WorkspaceImageSource> = new Map();
+  /** Whether the canvas of the selection has anything on it */
+  private hasRings = false;
   private readonly themeStyle: CSSStyleDeclaration;
 
   private frame: number | undefined;
   private settleTimer: number | undefined;
   private glide: number | undefined;
   private isMoving = false;
+  /** Whether the camera has rested for a while (`FULL_PICTURE_REST`) */
+  private isAtRest = false;
+  private restTimer: number | undefined;
   private visible: ReadonlySet<string> = new Set();
   /** What was in or near the view in the last frame: what can be snapped to */
   private nearby: ReadonlySet<string> = new Set();
@@ -308,9 +357,9 @@ export class WorkspaceSurface {
       () => workspace.selectedBlock,
       () => this.isVideoMode && this.lookAtSelectedBlock(),
     );
-    // Selection changed (e.g. clicking a tiny layer in the Layers panel): update the screen-space beacon
+    // Another selection, or locked (nothing can be sized then): its rings, handle and beacon drawn anew
     this.stopFollowingSelection = reaction(
-      () => [...workspace.selection].join(','),
+      () => `${workspace.isLocked} ${[...workspace.selection].join(',')}`,
       () => this.requestFrame(),
     );
     tileImages.onLoad = (id) => {
@@ -340,6 +389,8 @@ export class WorkspaceSurface {
     viewport.addEventListener('blur', this.handleBlur);
     this.themeStyle = getComputedStyle(this.viewport);
     this.readColors();
+    // The page may still have the one of the workspace shown before
+    this.placeOrigin(this.origin);
     this.resize();
   }
 
@@ -369,11 +420,13 @@ export class WorkspaceSurface {
     this.stopEdgeScroll();
     window.clearTimeout(this.wheelScale?.timer);
     window.clearTimeout(this.settleTimer);
+    window.clearTimeout(this.restTimer);
     window.clearTimeout(this.overviewTimer);
     // Let go of the overview picture (up to 64 MB) at once
     if (this.overview !== undefined) {
       this.overview.canvas.width = 0;
     }
+    this.pictures.dispose();
     this.tileImages.onLoad = undefined;
     this.tileImages.onColors = undefined;
     this.tileImages.forgetUrgent();
@@ -399,10 +452,22 @@ export class WorkspaceSurface {
       }
     }
     this.items = next;
+    this.viewport.dataset.few = String(this.hasFewItems);
     this.itemsBackToFront = [...items].sort((a, b) => a.z - b.z);
     this.isOverviewStale = true;
     this.changedAt = performance.now();
     this.requestFrame();
+  }
+
+  /** Where the images are read from, whenever that is known of more of them */
+  setSources(sources: ReadonlyMap<string, WorkspaceImageSource>): void {
+    this.sources = sources;
+    this.pictures.setSources(sources);
+    this.requestFrame();
+  }
+
+  private get hasFewItems(): boolean {
+    return this.items.size <= FEW_ITEMS;
   }
 
   /** The layers that are moved and scaled by the camera, as one */
@@ -635,14 +700,7 @@ export class WorkspaceSurface {
       this.lastBeaconKey = '';
       return;
     }
-    const selected: WorkspaceItem[] = [];
-    for (const id of selection) {
-      const item = this.items.get(id);
-      if (item !== undefined) {
-        selected.push(item);
-      }
-    }
-    const bounds = boundsOf(selected);
+    const bounds = boundsOf(this.selectedItems());
     if (bounds === undefined) {
       beacon.hidden = true;
       this.lastBeaconKey = '';
@@ -894,12 +952,7 @@ export class WorkspaceSurface {
   private gestureFor(event: PointerEvent): Gesture | undefined {
     const workspace = this.workspace;
     const target = event.target as Element;
-    // The tiles are drawn over the backgrounds, so a press on a background's element may be on a tile
-    const pressed = target.closest<HTMLElement>('.workspace-object')?.dataset.id;
-    const id =
-      pressed === undefined || this.items.get(pressed)?.kind === 'background'
-        ? this.tileAt(event) ?? pressed
-        : pressed;
+    const id = this.objectAt(target, event);
     const isAdditive = event.shiftKey || event.ctrlKey || event.metaKey;
 
     if (event.button === 1 || this.isSpaceDown) {
@@ -935,9 +988,15 @@ export class WorkspaceSurface {
       workspace.applyCrop();
       return undefined;
     }
-    // The handle of the frame around a selection of several: the frame is no object of its own
-    if (target.closest('.workspace-group-resize') !== null) {
-      return this.scaleGesture();
+    // The handle, over everything: sizes what is selected, several together
+    if (target.closest('.workspace-resize') !== null) {
+      if (workspace.selection.size >= 2) {
+        return this.scaleGesture();
+      }
+      const [selected] = this.selectedItems();
+      return selected !== undefined
+        ? { kind: 'resize', item: selected, width: selected.width }
+        : undefined;
     }
     const before = isAdditive ? new Set(workspace.selection) : new Set<string>();
     if (id === undefined) {
@@ -946,10 +1005,6 @@ export class WorkspaceSurface {
     // A background that is not selected is like empty space: a drag on it draws a box, a click selects it
     if (this.items.get(id)?.kind === 'background' && !workspace.selection.has(id)) {
       return { kind: 'select', before, background: id, isAdditive };
-    }
-    if (target.closest('.workspace-resize') !== null) {
-      const item = this.items.get(id);
-      return item !== undefined ? { kind: 'resize', item, width: item.width } : undefined;
     }
     if (isAdditive) {
       workspace.select(id, true);
@@ -964,10 +1019,21 @@ export class WorkspaceSurface {
   }
 
   /**
-   * The front-most image under the pointer that is drawn on the canvas, having no element of its own (far
-   * out): a press on it is a press on that image, not on empty space
+   * What is under the pointer: the object of the element there, or an image drawn on the canvas. The tiles
+   * are drawn over the backgrounds, so on a background's element it may be a tile
    */
-  private tileAt(event: PointerEvent): string | undefined {
+  private objectAt(element: Element | null, event: MouseEvent): string | undefined {
+    const id = element?.closest<HTMLElement>('.workspace-object')?.dataset.id;
+    return id === undefined || this.items.get(id)?.kind === 'background'
+      ? this.tileAt(event) ?? id
+      : id;
+  }
+
+  /**
+   * The front-most image under the pointer that is drawn on the canvas, having no element of its own (far
+   * out, or larger than an element can be): a press on it is a press on that image, not on empty space
+   */
+  private tileAt(event: MouseEvent): string | undefined {
     const at = toWorld(this.camera, this.pointerAt({ x: event.clientX, y: event.clientY }));
     const under = this.index.query({ x: at.x - 0.5, y: at.y - 0.5, width: 1, height: 1 });
     const items = this.itemsBackToFront;
@@ -1033,6 +1099,10 @@ export class WorkspaceSurface {
   private handlePointerMove = (event: PointerEvent) => {
     const press = this.press;
     if (press?.pointerId !== event.pointerId) {
+      // Over an image on the canvas: the cursor says it can be picked up, as over an element
+      const isOver =
+        this.hasFewItems && event.target === this.viewport && this.tileAt(event) !== undefined;
+      this.viewport.dataset.over = String(isOver);
       return;
     }
     const at = { x: event.clientX, y: event.clientY };
@@ -1068,8 +1138,6 @@ export class WorkspaceSurface {
       case 'pan':
         break;
       case 'move': {
-        // The frame around a selection of several stays where it was until it is let go: hidden meanwhile
-        this.viewport.dataset.moving = 'true';
         // Lined up with what is near when it comes close, unless Alt is held
         const where = {
           ...gesture.bounds,
@@ -1109,6 +1177,7 @@ export class WorkspaceSurface {
           element.style.height = `${sized.height}px`;
         }
         this.drawGuides(snapped.guides);
+        this.requestFrame();
         break;
       }
       case 'shot-move': {
@@ -1276,7 +1345,6 @@ export class WorkspaceSurface {
         break;
       case 'move':
         this.dragged = undefined;
-        delete this.viewport.dataset.moving;
         this.drawGuides([]);
         if (hasMoved) {
           // The elements keep their offset until they are drawn at their new place (WorkspaceImage)
@@ -1322,9 +1390,7 @@ export class WorkspaceSurface {
 
   private handleDoubleClick = (event: MouseEvent) => {
     // Not the target of the event: while pressed, the pointer was held by the surface, which gets it
-    const id = document
-      .elementFromPoint(event.clientX, event.clientY)
-      ?.closest<HTMLElement>('.workspace-object')?.dataset.id;
+    const id = this.objectAt(document.elementFromPoint(event.clientX, event.clientY), event);
     const item = id !== undefined ? this.items.get(id) : undefined;
     if (item?.kind === 'text' && !this.workspace.isLocked) {
       this.events.onEditText(item.id);
@@ -1449,12 +1515,18 @@ export class WorkspaceSurface {
       this.worlds.forEach((world) => (world.style.willChange = ''));
     }
     window.clearTimeout(this.settleTimer);
+    window.clearTimeout(this.restTimer);
+    this.isAtRest = false;
     this.settleTimer = window.setTimeout(this.settle, SETTLE_DELAY);
     this.requestFrame();
   }
 
   private settle = () => {
     this.isMoving = false;
+    this.restTimer = window.setTimeout(() => {
+      this.isAtRest = true;
+      this.requestFrame();
+    }, FULL_PICTURE_REST);
     this.worlds.forEach((world) => (world.style.willChange = ''));
     this.readColors(); // the theme may have changed
     this.requestFrame();
@@ -1476,6 +1548,7 @@ export class WorkspaceSurface {
     this.colors = {
       line: style.getPropertyValue('--text-color').trim() || '#888',
       tile: style.getPropertyValue('--text-color-muted').trim() || '#555',
+      accent: style.getPropertyValue('--accent-color').trim() || '#08f',
     };
   }
 
@@ -1498,8 +1571,18 @@ export class WorkspaceSurface {
   private draw = () => {
     this.frame = undefined;
     const { x, y, zoom } = this.camera;
-    const transform = `translate(${-x * zoom}px, ${-y * zoom}px) scale(${zoom})`;
+    const origin = originFor(this.origin, this.camera);
+    if (origin !== this.origin) {
+      this.placeOrigin(origin);
+    }
+    const transform = `translate(${(origin.x - x) * zoom}px, ${
+      (origin.y - y) * zoom
+    }px) scale(${zoom})`;
     this.worlds.forEach((world) => (world.style.transform = transform));
+    const isMagnified = String(zoom > MAX_SHADOW_ZOOM);
+    if (this.viewport.dataset.magnified !== isMagnified) {
+      this.viewport.dataset.magnified = isMagnified;
+    }
     // What has to be as large on the screen at every zoom (the handles of a crop) is sized by this
     this.layers.crop.style.setProperty('--zoom', String(zoom));
     this.placeCropTools();
@@ -1526,25 +1609,49 @@ export class WorkspaceSurface {
     }
     this.nearby = nearby;
     const shown = new Set<string>();
-    // Back to front, like the elements
+    const isFew = this.hasFewItems;
+    const minElementPixels = isFew ? MIN_ELEMENT_PIXELS_OF_FEW : MIN_ELEMENT_PIXELS;
+    const croppedId = this.workspace.cropping?.id;
+    const inOrder = this.itemsBackToFront.filter((item) => nearby.has(item.id));
+    const texts = inOrder.filter((item) => item.kind === 'text');
     const tiles: WorkspaceImageItem[] = [];
-    for (const item of this.itemsBackToFront) {
-      if (!nearby.has(item.id)) {
-        continue;
-      }
+    /** The large images drawn on the canvas alone, in front of the item it is at */
+    const largeInFront: WorkspaceItem[] = [];
+    for (let i = inOrder.length - 1; i >= 0; i--) {
+      const item = inOrder[i];
       // Texts and backgrounds are few, and always sharp; images too small or too huge on screen go to canvas
-      const screenSpan = Math.max(item.width, item.height) * zoom;
-      if (
+      const span = Math.max(item.width, item.height);
+      const isOver = (other: WorkspaceItem) => other.z < item.z && overlaps(other, item);
+      const isLarge =
+        span * zoom > MAX_ELEMENT_PIXELS ||
+        (isFew &&
+          item.kind === 'image' &&
+          this.isOpaque(item) &&
+          photoSpan(item) * zoom * window.devicePixelRatio > thumbnailMaxSize &&
+          // A text behind it is an element, and would be over the canvas
+          !texts.some(isOver));
+      const hasElement =
         item.kind !== 'image' ||
-        (Math.max(item.width, item.height) * steppedZoom >= MIN_ELEMENT_PIXELS &&
-          screenSpan <= MAX_ELEMENT_PIXELS)
-      ) {
+        (span * steppedZoom >= minElementPixels &&
+          !isLarge &&
+          // The canvas is under the elements: what is behind an image drawn there is drawn there too
+          !largeInFront.some((large) => overlaps(large, item)));
+      if (hasElement) {
         shown.add(item.id);
-      } else {
+      } else if (isLarge) {
+        largeInFront.push(item);
+      }
+      // Under its element as well, to be seen until that has its picture
+      if (
+        item.kind === 'image' &&
+        (!hasElement || (isFew && item.id !== croppedId && this.isOpaque(item)))
+      ) {
         tiles.push(item);
       }
     }
-    this.drawCanvas(tiles);
+    // Back to front, like the elements
+    this.drawCanvas(tiles.reverse(), shown);
+    this.drawSelection();
     if (!sameSet(shown, this.visible)) {
       this.visible = shown;
       this.events.onVisibleChange({ ids: shown });
@@ -1557,6 +1664,106 @@ export class WorkspaceSurface {
       }
     }
   };
+
+  /** The zero of the page on the workspace: everything in each world moved by it (`.workspace-origin`) */
+  private placeOrigin(origin: Point) {
+    this.origin = origin;
+    for (const world of this.worlds) {
+      const zero = world.firstElementChild as HTMLElement;
+      zero.style.left = `${-origin.x}px`;
+      zero.style.top = `${-origin.y}px`;
+    }
+  }
+
+  /** Whether nothing under an image shows through it */
+  private isOpaque(item: WorkspaceImageItem): boolean {
+    const extension = this.sources.get(item.fileId)?.file.extension;
+    return extension !== undefined && OPAQUE_FORMATS.has(extension);
+  }
+
+  /** Something where it is while it is dragged or sized, before that is stored */
+  private asDragged<T extends WorkspaceItem>(item: T): T {
+    const { dragged, press } = this;
+    if (dragged !== undefined && dragged.ids.has(item.id)) {
+      return { ...item, x: item.x + dragged.dx, y: item.y + dragged.dy };
+    }
+    if (press?.gesture.kind === 'resize' && press.hasMoved && press.gesture.item.id === item.id) {
+      return resizeItem(item, press.gesture.width);
+    }
+    return item;
+  }
+
+  private selectedItems(): WorkspaceItem[] {
+    const selected: WorkspaceItem[] = [];
+    for (const id of this.workspace.selection) {
+      const item = this.items.get(id);
+      if (item !== undefined) {
+        selected.push(item);
+      }
+    }
+    return selected;
+  }
+
+  /** A ring around everything selected, a dashed frame around several, and the handle that sizes it */
+  private drawSelection() {
+    const { handle } = this.layers;
+    const { cropping, isLocked } = this.workspace;
+    const selected =
+      cropping === undefined ? this.selectedItems().map((item) => this.asDragged(item)) : [];
+    if (selected.length === 0) {
+      handle.hidden = true;
+      if (this.hasRings) {
+        this.hasRings = false;
+        this.prepare(this.layers.selection);
+      }
+      return;
+    }
+    this.hasRings = true;
+    const { context, ratio } = this.prepare(this.layers.selection);
+    if (context === null) {
+      return;
+    }
+    const line = Math.max(1, Math.round(RING_PIXELS * ratio));
+    // Around `rect`, outside it. What is far out of view is cut off just beyond its edges: a photo can be
+    // millions of pixels large
+    const addRing = (rect: Rect, minPixels: number) => {
+      const { x, y, width, height } = this.onScreen(rect);
+      const left = Math.max(x, -10 * RING_PIXELS) * ratio;
+      const top = Math.max(y, -10 * RING_PIXELS) * ratio;
+      const right = Math.min(x + width, this.view.width + 10 * RING_PIXELS) * ratio;
+      const bottom = Math.min(y + height, this.view.height + 10 * RING_PIXELS) * ratio;
+      if (right > left && bottom > top && Math.max(width, height) >= minPixels) {
+        context.rect(left - line / 2, top - line / 2, right - left + line, bottom - top + line);
+      }
+    };
+    context.strokeStyle = this.colors.accent;
+    context.lineWidth = line;
+    context.beginPath();
+    const minPixels = selected.length >= 2 ? MIN_RING_PIXELS_OF_SEVERAL : MIN_RING_PIXELS;
+    selected.forEach((item) => addRing(item, minPixels));
+    context.stroke();
+
+    const bounds = boundsOf(selected)!;
+    if (selected.length >= 2 && !isLocked) {
+      context.setLineDash(GROUP_DASH.map((length) => length * ratio));
+      context.beginPath();
+      addRing(bounds, MIN_RING_PIXELS);
+      context.stroke();
+      context.setLineDash([]);
+    }
+    const { x, y, width, height } = this.onScreen(bounds);
+    const corner = { x: x + width, y: y + height };
+    handle.hidden =
+      isLocked ||
+      Math.max(width, height) < MIN_SIZABLE_PIXELS ||
+      corner.x < 0 ||
+      corner.y < 0 ||
+      corner.x > this.view.width ||
+      corner.y > this.view.height;
+    if (!handle.hidden) {
+      handle.style.transform = `translate(${corner.x}px, ${corner.y}px)`;
+    }
+  }
 
   /** A canvas the size of the view in device pixels, cleared */
   private prepare(canvas: HTMLCanvasElement) {
@@ -1573,10 +1780,10 @@ export class WorkspaceSurface {
   }
 
   /**
-   * The grid on the canvas under everything, and the images that are too small for an element of their
-   * own on the canvas over the backgrounds, in device pixels
+   * The grid on the canvas under everything, and on the canvas over the backgrounds, in device pixels, the
+   * images without an element of their own, and those under their element (`shown`)
    */
-  private drawCanvas(tiles: readonly WorkspaceImageItem[]) {
+  private drawCanvas(tiles: readonly WorkspaceImageItem[], shown: ReadonlySet<string>) {
     const grid = this.prepare(this.layers.grid);
     const { zoom } = this.camera;
     if (this.grid === 'lines' && grid.context !== null) {
@@ -1621,30 +1828,100 @@ export class WorkspaceSurface {
     this.tileImages.forgetUrgent();
     if (
       tiles.length >= MIN_OVERVIEW_TILES &&
+      !this.hasFewItems &&
       this.dragged === undefined &&
       this.drawOverview(context, scale)
     ) {
       return;
     }
-    // More tiny images than can be kept would be loaded over and over: the rest are dots
-    let tileImageBudget = MAX_TILES;
-    const dragged = this.dragged;
-    for (const tile of tiles) {
-      const offset = dragged !== undefined && dragged.ids.has(tile.id) ? dragged : { dx: 0, dy: 0 };
-      const left = (tile.x + offset.dx - x) * scale;
-      const top = (tile.y + offset.dy - y) * scale;
+    const placed = tiles.flatMap((item) => {
+      const tile = this.asDragged(item);
+      const left = (tile.x - x) * scale;
+      const top = (tile.y - y) * scale;
       // At least one device pixel, so that far away images are still dots instead of nothing
       const tileWidth = Math.max(1, tile.width * scale);
       const tileHeight = Math.max(1, tile.height * scale);
-      if (left > width || top > height || left + tileWidth < 0 || top + tileHeight < 0) {
-        continue;
+      const isInView =
+        left <= width && top <= height && left + tileWidth >= 0 && top + tileHeight >= 0;
+      return isInView ? [{ tile, left, top, tileWidth, tileHeight }] : [];
+    });
+    // Nested photos: what is behind one that covers all of the view is not seen, and not drawn
+    let first = placed.length - 1;
+    for (; first > 0; first--) {
+      const { tile, left, top, tileWidth, tileHeight } = placed[first];
+      if (
+        left <= 0 &&
+        top <= 0 &&
+        left + tileWidth >= width &&
+        top + tileHeight >= height &&
+        this.isOpaque(tile) &&
+        this.pictures.get(tile.fileId) !== undefined
+      ) {
+        break;
       }
-      const wantsImage =
-        Math.max(tileWidth, tileHeight) >= MIN_TILE_IMAGE_PIXELS * ratio && tileImageBudget-- > 0;
-      const bitmap = wantsImage ? this.tileImages.get(tile.fileId) : undefined;
+    }
+    first = Math.max(0, first);
+    this.wantPictures(placed, first, scale);
+    // More tiny images than can be kept would be loaded over and over: the rest are dots
+    let tileImageBudget = MAX_TILES;
+    for (const { tile, left, top, tileWidth, tileHeight } of placed.slice(first)) {
+      const span = Math.max(tileWidth, tileHeight);
+      if (!shown.has(tile.id) && zoom <= MAX_SHADOW_ZOOM && span >= MIN_ELEMENT_PIXELS * ratio) {
+        // The shadow an element has (workspace.scss)
+        context.shadowColor = 'rgba(0, 0, 0, 0.4)';
+        context.shadowBlur = 3 * scale;
+        context.shadowOffsetY = scale;
+        context.fillStyle = '#000';
+        context.fillRect(left, top, tileWidth, tileHeight);
+        context.shadowColor = 'transparent';
+      }
+      const picture =
+        span >= MIN_ELEMENT_PIXELS * ratio ? this.pictures.get(tile.fileId) : undefined;
+      const wantsTile =
+        picture === undefined && span >= MIN_TILE_IMAGE_PIXELS * ratio && tileImageBudget-- > 0;
+      const bitmap = picture ?? (wantsTile ? this.tileImages.get(tile.fileId) : undefined);
+      // A large picture scaled down well, or its fine detail shimmers; for thousands of tiles that is slow
+      context.imageSmoothingQuality = picture !== undefined ? 'high' : 'low';
       this.drawTileItem(context, tile, left, top, tileWidth, tileHeight, scale, bitmap);
     }
     context.globalAlpha = 1;
+  }
+
+  /**
+   * Asks for the pictures of what is drawn on the canvas, the front-most first: previews of what is more
+   * than a tile, and the large pictures of what is, or will soon be, about as large as the view. Once the
+   * camera rests, all the detail of the front-most that has more to show. Behind what covers the view
+   * (before `first`) only the previews, for zooming out
+   */
+  private wantPictures(
+    placed: readonly { tile: WorkspaceImageItem }[],
+    first: number,
+    scale: number,
+  ) {
+    const previews = new Set<string>();
+    const medium = new Set<string>();
+    const large = new Set<string>();
+    const full = new Set<string>();
+    for (let i = placed.length - 1; i >= 0; i--) {
+      const { tile } = placed[i];
+      const span = photoSpan(tile) * scale;
+      if (span >= MIN_ELEMENT_PIXELS) {
+        previews.add(tile.fileId);
+      }
+      if (i < first) {
+        continue;
+      }
+      if (span > thumbnailMaxSize * PICTURE_AHEAD) {
+        medium.add(tile.fileId);
+      }
+      if (span > MEDIUM_SIDE * PICTURE_AHEAD) {
+        large.add(tile.fileId);
+      }
+      if (span > LARGE_SIDE && this.isAtRest) {
+        full.add(tile.fileId);
+      }
+    }
+    this.pictures.want({ previews, medium, large, full });
   }
 
   private resolveColor(color: string, fallback: string): string {
@@ -1870,6 +2147,12 @@ export class WorkspaceSurface {
     }
     context.stroke();
   }
+}
+
+/** The longest side the whole photo of an image has, in world units: of one that is cropped, more than it */
+function photoSpan(item: WorkspaceImageItem): number {
+  const crop = cropOf(item);
+  return Math.max(item.width / crop.width, item.height / crop.height);
 }
 
 /** The part of a tile that an image shows: its crop, as the element shows it (`cropOf`) */

@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { videoLength } from 'common/video';
-import { boundsOf, isStartCamera, textInk, WorkspaceItem } from 'common/workspace';
+import { isStartCamera, textInk, WorkspaceItem } from 'common/workspace';
 import { useStore } from '../../contexts/StoreContext';
 import { comboMatches, getKeyCombo, parseKeyCombo } from '../../hotkeyParser';
 import { ClientWorkspace } from '../../entities/Workspace';
@@ -15,7 +15,7 @@ import VideoPanel from './VideoPanel';
 import { VideoPlayer } from './VideoPlayer';
 import VideoPreview from './VideoPreview';
 import VideoShots from './VideoShots';
-import WorkspaceObject, { SelectionFrame } from './WorkspaceObject';
+import WorkspaceObject from './WorkspaceObject';
 import { WorkspaceImages } from './WorkspaceImages';
 import { VisibleItems, WorkspaceSurface } from './WorkspaceSurface';
 
@@ -40,6 +40,8 @@ const WorkspaceView = observer(({ workspace }: { workspace: ClientWorkspace }) =
   const backgroundWorld = useRef<HTMLDivElement>(null);
   const tileCanvas = useRef<HTMLCanvasElement>(null);
   const cropWorld = useRef<HTMLDivElement>(null);
+  const selectionCanvas = useRef<HTMLCanvasElement>(null);
+  const handle = useRef<HTMLDivElement>(null);
   const cropTools = useRef<HTMLDivElement>(null);
   const shots = useRef<HTMLDivElement>(null);
   const selectionBeacon = useRef<HTMLButtonElement>(null);
@@ -69,6 +71,8 @@ const WorkspaceView = observer(({ workspace }: { workspace: ClientWorkspace }) =
         tiles: tileCanvas.current!,
         world: world.current!,
         crop: cropWorld.current!,
+        selection: selectionCanvas.current!,
+        handle: handle.current!,
         cropTools: cropTools.current!,
         shots: shots.current!,
         selectionBeacon: selectionBeacon.current!,
@@ -93,12 +97,18 @@ const WorkspaceView = observer(({ workspace }: { workspace: ClientWorkspace }) =
       (items) => created.setItems(items),
       { fireImmediately: true },
     );
+    const stopFollowingSources = reaction(
+      () => images.sources,
+      (sources) => created.setSources(sources),
+      { fireImmediately: true },
+    );
     // A workspace that was never looked at opens with everything on it in view
     if (isStartCamera(workspace.camera)) {
       created.fitEverything();
     }
     return () => {
       stopFollowing();
+      stopFollowingSources();
       created.dispose();
       if (workspaceStore.surface === created) {
         workspaceStore.surface = undefined;
@@ -276,11 +286,6 @@ const WorkspaceView = observer(({ workspace }: { workspace: ClientWorkspace }) =
   };
 
   const { selection, isLocked, cropping } = workspace;
-  // Several selected: a frame around them all, to size them together
-  const selectionBounds =
-    !isLocked && selection.size >= 2 && cropping === undefined
-      ? boundsOf(workspace.items.slice().filter((item) => selection.has(item.id)))
-      : undefined;
   const shown: WorkspaceItem[] = [];
   const backgrounds: WorkspaceItem[] = [];
   for (const item of workspace.shownItems) {
@@ -299,7 +304,6 @@ const WorkspaceView = observer(({ workspace }: { workspace: ClientWorkspace }) =
       source={item.kind === 'image' ? images.sources.get(item.fileId) : undefined}
       zoom={settledZoom}
       isSelected={selection.has(item.id)}
-      isSizable={!isLocked && selection.size === 1 && selection.has(item.id) && !cropping}
       // While it is cropped, the crop shows it, in front of everything
       isCropped={cropping?.id === item.id}
       // A sheet under a text in view is in view too
@@ -345,30 +349,37 @@ const WorkspaceView = observer(({ workspace }: { workspace: ClientWorkspace }) =
           {/* From the bottom: the grid, the backgrounds, the tiles of small images, everything else */}
           <canvas ref={canvas} className="workspace-backdrop" />
           <div ref={backgroundWorld} className="workspace-world">
-            {backgrounds.map(objectOf)}
+            <div className="workspace-origin">{backgrounds.map(objectOf)}</div>
           </div>
           <canvas ref={tileCanvas} className="workspace-backdrop" />
           <div ref={world} className="workspace-world">
-            {shown.map(objectOf)}
-            {selectionBounds !== undefined && (
-              <SelectionFrame bounds={selectionBounds} zoom={settledZoom} />
-            )}
+            <div className="workspace-origin">{shown.map(objectOf)}</div>
           </div>
           {/* Over all of it, which is blurred while an image is cropped */}
           <div ref={cropWorld} className="workspace-world workspace-crop-world">
-            {cropping !== undefined && (
-              <CropOverlay
-                workspace={workspace}
-                source={(() => {
-                  const croppedItem = workspace.items.find((i) => i.id === cropping.id);
-                  return croppedItem?.kind === 'image'
-                    ? images.sources.get(croppedItem.fileId)
-                    : undefined;
-                })()}
-                zoom={settledZoom}
-              />
-            )}
+            <div className="workspace-origin">
+              {cropping !== undefined && (
+                <CropOverlay
+                  workspace={workspace}
+                  source={(() => {
+                    const croppedItem = workspace.items.find((i) => i.id === cropping.id);
+                    return croppedItem?.kind === 'image'
+                      ? images.sources.get(croppedItem.fileId)
+                      : undefined;
+                  })()}
+                  zoom={settledZoom}
+                />
+              )}
+            </div>
           </div>
+          {/* Around what is selected, and the handle that sizes it: drawn and placed by the surface */}
+          <canvas ref={selectionCanvas} className="workspace-selection" />
+          <div
+            ref={handle}
+            className="workspace-resize"
+            aria-label="Drag to make what is selected larger or smaller (or Alt and the wheel)"
+            hidden
+          />
           {/* The shots of the video's camera, over their frames: where the surface puts them */}
           <div ref={shots} className="workspace-video-shots">
             {isVideoMode && !player.isShowing && cropping === undefined && (

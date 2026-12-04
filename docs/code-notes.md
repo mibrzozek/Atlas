@@ -257,7 +257,24 @@ Probe pitfalls that cost time:
   finishing to 16 s; the stacking order is the page order, not `z-index` (that made every image a layer);
   which images get an element changes only at half-octave steps of the zoom; dragged images are moved in
   the page and stored once on release. Images get the pixels they cover once the camera stops (the
-  `SharpImages` workers), and the file itself from its full size on. Tiles are prepared in the background
+  `SharpImages` workers, in steps of half a doubling, so a size is drawn once), and the file itself from its
+  full size on.
+  **Up to 300 objects** (`FEW_ITEMS`; photos nested in photos, a zoom chain, span a range of 20,000 times)
+  photos larger than their thumbnail have no element: an element decodes its picture each time it comes into
+  the page, and every stop of a zoom loaded up to the whole 24 MP file again. They are drawn on the canvas
+  from `ViewPictures`: previews, 1800 px, 4096 px and, after 0.7 s of rest, the whole file, the least recently
+  wanted let go of. The canvas is under the elements, so what lies behind such a photo is drawn there too,
+  small photos get an element from 6 px, and photos with one are on the canvas under it as well, seen until
+  it has its picture. JPEGs only (others may be transparent or move). Measured on a replica of such a
+  workspace with 24 MP files, in bursts with rests: pictures swapped after a stop 19 → 3 going in, the last
+  one after 850 → 6 ms, whole files loaded 6 → 0.
+  **The zero of the page** (`.workspace-origin`, `originFor`) moves along with the camera: at 50 million
+  pixels from it the browser's single precision was pixels off, and the innermost photos were not drawn.
+  Anything put into a `.workspace-world` goes inside it.
+  **The selection** is drawn on a canvas over everything in pixels of the screen (`drawSelection`), with one
+  handle: an outline in the page is never thinner than a pixel before the camera scales it, so it was 15
+  pixels wide at 1500%. Nothing in the world may have a border, outline or shadow that has to look the same at
+  every zoom. Tiles are prepared in the background
   per workspace (`WorkspaceImages`, kept for the last 3 opened); from 2,000 images on, + asks first and
   does not open the workspace. Progress shows in the status footer (`BackgroundProgress`, shared with
   the start-up scan). Pointer capture makes the surface the target of clicks and double clicks:
@@ -295,7 +312,7 @@ Probe pitfalls that cost time:
   (`SaveFolder.tsx`: `SavesTo`, `chooseSaveFolder`, the remembered folders) save into the workspace's folder
   while it is there, with "Saves to" and a Change… for that one save; otherwise they ask, as before. A new
   workspace without one starts with the folder pictures or videos were saved to last.
-  Several selected get a frame (`SelectionFrame`) whose handle sizes them together (`scaleItems`, the
+  Several selected get a dashed frame (`drawSelection`) whose handle sizes them together (`scaleItems`, the
   'scale' gesture, around the frame's top left, snapping its outer edges); Alt + wheel does the same
   around the middle (`scaleByWheel`). Both are sessions like Arrange's (`scaleSelection` with a `from`
   snapshot, `sessionFrom` in the entity): one undo step, no drift. The frame's handle is checked before

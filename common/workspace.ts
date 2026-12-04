@@ -128,9 +128,26 @@ export interface WorkspaceRow {
 
 // The camera
 
-/** Out to an image of 2,000 pixels being one pixel, in to 32 times: endless, in practice */
-export const MIN_ZOOM = 1 / 2000;
+/**
+ * Out to 20,000 pixels being one pixel, in to 32 times: endless, in practice. Photos nested in photos (a
+ * zoom chain) span millions of units, and "Show everything" has to reach all of it
+ */
+export const MIN_ZOOM = 1 / 20000;
 export const MAX_ZOOM = 32;
+
+/** How far from the origin of the page the camera may be, in screen pixels, before it is moved along */
+const MAX_ORIGIN_PIXELS = 500_000;
+
+/**
+ * Where the page has its zero on the workspace: near the camera. The browser places things with single
+ * precision: millions of units from zero and zoomed in, that is tens of millions of pixels, where it is
+ * several pixels off and leaves things out. Kept until the camera is far from it again, as moving it lays
+ * out the page
+ */
+export function originFor(origin: Point, camera: Camera): Point {
+  const away = Math.max(Math.abs(camera.x - origin.x), Math.abs(camera.y - origin.y)) * camera.zoom;
+  return away <= MAX_ORIGIN_PIXELS ? origin : { x: Math.round(camera.x), y: Math.round(camera.y) };
+}
 
 export const START_CAMERA: Camera = { x: 0, y: 0, zoom: 1 };
 
