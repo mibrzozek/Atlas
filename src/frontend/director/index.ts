@@ -2319,6 +2319,140 @@ export function installDirector(rootStore: RootStore): void {
       };
     },
 
+    /**
+     * Adds a centered kinetic typography card (Spotify Wrapped–style title / stat / outro card)
+     * in an empty region of the workspace so it floats cleanly over the procedural backdrop, with
+     * staggered entrance/exit motions and a matching camera stop. Commits in one atomic undo step.
+     */
+    addCard: (
+      id: string,
+      spec: {
+        lines: Array<{ text: string; size?: number; color?: string }>;
+        length: number;
+        arrival?: 'cut' | 'glide' | 'whip';
+        arrivalTime?: number;
+        stay?: 'still' | 'push-in' | 'pull-out' | 'drift';
+        easing?: 'smooth' | 'gentle' | 'snappy' | 'linear';
+        enter?: 'pop-in' | 'fade-in' | 'slide-in' | 'drop-in';
+        stagger?: number;
+        frameWidth?: number;
+        append?: boolean;
+      },
+    ) => {
+      const workspace = workspaceOf(id);
+      if (workspace.isLocked) {
+        throw new Error('The workspace is locked');
+      }
+      const video = videoOf(workspace);
+      if (!spec || !Array.isArray(spec.lines) || spec.lines.length === 0) {
+        throw new Error('addCard requires { lines: [{ text, size?, color? }], length }');
+      }
+      const length = numberOf(spec.length, 'length', 0.2, 60);
+      const arrival = spec.arrival ?? 'cut';
+      const arrivalTime = numberOf(spec.arrivalTime ?? 0.5, 'arrivalTime', 0.1, 10);
+      const stay = spec.stay ?? 'push-in';
+      const easing = spec.easing ?? 'smooth';
+      const enter = spec.enter ?? 'fade-in';
+      const stagger = numberOf(spec.stagger ?? 0.16, 'stagger', 0, 2);
+      const aspect = video.width / video.height;
+      const frameW = numberOf(spec.frameWidth ?? 1080, 'frameWidth', 300, 4000);
+      const frameH = Math.round(frameW / aspect);
+
+      const allBounds = boundsOf(workspace.items.slice());
+      const frameX = allBounds !== undefined ? Math.round(allBounds.x + allBounds.width + 5000) : 0;
+      const frameY = allBounds !== undefined ? Math.round(allBounds.y) : 0;
+      const frame: Rect = { x: frameX, y: frameY, width: frameW, height: frameH };
+
+      const measured = spec.lines.map((line, idx) => {
+        const fontSize = Math.round(numberOf(line.size ?? (idx === 0 ? 78 : 40), 'size', 12, 300));
+        const text = String(line.text);
+        const width = Math.max(20, workspaceStore.measureText(text, fontSize));
+        const height = Math.ceil(fontSize * 1.28);
+        const color =
+          typeof line.color === 'string' && line.color.length > 0 ? line.color : '#f5e8ec';
+        return { text, fontSize, width, height, color };
+      });
+      const lineGap = Math.round(frameW * 0.028);
+      const totalH =
+        measured.reduce((sum, l) => sum + l.height, 0) + lineGap * Math.max(0, measured.length - 1);
+      const centerX = frameX + frameW / 2;
+      let yCursor = frameY + (frameH - totalH) / 2;
+
+      const group: LayerGroup = { id: generateId(), name: 'Title Card', isLocked: true };
+      let nextZ = frontZ(workspace.items.slice());
+      const newTextItems: WorkspaceItem[] = measured.map((l) => {
+        const item: WorkspaceItem = {
+          id: generateId(),
+          kind: 'text',
+          text: l.text,
+          color: l.color,
+          fontSize: l.fontSize,
+          x: centerX - l.width / 2,
+          y: yCursor,
+          width: l.width,
+          height: l.height,
+          z: ++nextZ,
+          groupId: group.id,
+        };
+        yCursor += l.height + lineGap;
+        return item;
+      });
+
+      const append = spec.append !== false;
+      const baseCamera = append ? video.camera : [];
+      const baseMotions = append ? video.motions : [];
+      const start = append
+        ? Math.round(baseCamera.reduce((s, c) => s + c.length, 0) * 100) / 100
+        : 0;
+      const ids = newTextItems.map((t) => t.id);
+
+      const stop: CameraStop = {
+        id: generateId(),
+        frame,
+        length,
+        arrival,
+        arrivalTime,
+        stay,
+        easing,
+      };
+      const cardMotions: Motion[] = [
+        {
+          id: generateId(),
+          kind: enter,
+          targets: ids,
+          start,
+          length,
+          strength: 1,
+          speed: 1.5,
+          stagger,
+        },
+        {
+          id: generateId(),
+          kind: 'fade-out',
+          targets: ids,
+          start,
+          length,
+          strength: 1,
+          speed: 2.2,
+          stagger: 0,
+        },
+      ];
+
+      workspace.applySceneAndCamera(
+        [...workspace.items.slice(), ...newTextItems],
+        [group],
+        [...baseCamera, stop],
+        [...baseMotions, ...cardMotions],
+      );
+
+      return {
+        shot: baseCamera.length + 1,
+        start,
+        length,
+        lines: ids.length,
+      };
+    },
+
     /** Runs a list of renderer commands sequentially in one IPC round-trip */
     batch: async (rawSteps: unknown) => {
       const steps = parseBatchSteps(rawSteps);
