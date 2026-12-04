@@ -58,7 +58,14 @@ export interface WorkspaceImageSource {
   src: string;
   name: string;
   /** The image itself, for drawing it sharper than its thumbnail when it is large on screen */
-  file: { id: ID; absolutePath: string; extension: string; width: number; height: number };
+  file: {
+    id: ID;
+    absolutePath: string;
+    extension: string;
+    width: number;
+    height: number;
+    dateCreated?: Date;
+  };
 }
 
 /**
@@ -524,7 +531,7 @@ class WorkspaceStore {
     return new Map(
       files.map((file) => {
         const path = imageLoader.shownPathOf(file, thumbnailDirectory);
-        const { id, absolutePath, extension, width, height } = file;
+        const { id, absolutePath, extension, width, height, dateCreated } = file;
         return [
           file.id,
           {
@@ -532,7 +539,7 @@ class WorkspaceStore {
             version: `${file.dateModified.getTime()}:${width}x${height}`,
             src: encodeFilePath(path),
             name: file.name,
-            file: { id, absolutePath, extension, width, height },
+            file: { id, absolutePath, extension, width, height, dateCreated },
           },
         ];
       }),

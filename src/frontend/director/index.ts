@@ -611,6 +611,10 @@ export function installDirector(rootStore: RootStore): void {
           n: i + 1,
           fileId: item.fileId,
           name: source?.name,
+          dateCreated:
+            source?.file.dateCreated instanceof Date
+              ? source.file.dateCreated.toISOString()
+              : undefined,
           aspect: Math.round(item.imageAspect * 1000) / 1000,
           width: Math.round(item.width * 10) / 10,
           height: Math.round(item.height * 10) / 10,
@@ -934,22 +938,30 @@ export function installDirector(rootStore: RootStore): void {
      */
     contact: async (
       id: string,
-      options: { width?: number; from?: number; grid?: boolean } = {},
+      options: { width?: number; from?: number; grid?: boolean; photos?: number[] } = {},
     ) => {
       const workspace = workspaceOf(id);
       const photos = imagesOf(workspace);
       if (photos.length === 0) {
         throw new Error('It has no photos');
       }
-      const first = numberOf(options.from ?? 1, 'from', 1, photos.length);
       const cell = widthOf(options.width, SHEET_WIDTH);
       const showGrid = options.grid === true;
       // Each file once, under the number its first item has: the copies of a wall are left out
       const numbers = new Map(photos.map((item, i): [string, number] => [item.id, i + 1]));
-      const page = originalsOf(photos)
-        .map((item) => ({ item, n: numbers.get(item.id)! }))
-        .filter(({ n }) => n >= first)
-        .slice(0, MAX_CONTACT_PHOTOS);
+      let page: Array<{ item: WorkspaceImageItem; n: number }>;
+      if (Array.isArray(options.photos) && options.photos.length > 0) {
+        const picked = [...new Set(options.photos.map((n) => numbered(photos, n, 'photo')))];
+        page = picked
+          .slice(0, MAX_CONTACT_PHOTOS)
+          .map((item) => ({ item, n: numbers.get(item.id)! }));
+      } else {
+        const first = numberOf(options.from ?? 1, 'from', 1, photos.length);
+        page = originalsOf(photos)
+          .map((item) => ({ item, n: numbers.get(item.id)! }))
+          .filter(({ n }) => n >= first)
+          .slice(0, MAX_CONTACT_PHOTOS);
+      }
       if (page.length === 0) {
         throw new Error('No photo from that number on');
       }
