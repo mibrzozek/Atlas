@@ -54,6 +54,8 @@ export interface MotionChanges {
   stagger?: number;
   /** Optional hero photo number for spatial motions like `spotlight` */
   focus?: number;
+  /** Optional previous hero photo number for chained `spotlight` sweeps */
+  from?: number;
 }
 
 /** Where the photos and the texts are at a moment of the video, by id; the photos in their numbers' order */
@@ -227,6 +229,7 @@ export function motionChanges(changes: MotionChanges, places: Places): Partial<O
     stagger: optional(changes.stagger, 'stagger', 0, 2),
     focus:
       changes.focus !== undefined ? numbered(places.photos, changes.focus, 'photo') : undefined,
+    from: changes.from !== undefined ? numbered(places.photos, changes.from, 'photo') : undefined,
   });
 }
 

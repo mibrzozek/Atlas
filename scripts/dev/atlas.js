@@ -27,8 +27,8 @@
 //                                             (auto-clusters, relay bridges, optional loop, full-frame wide photos,
 //                                             constant zoom speed, locked cluster groups, and locked camera shots)
 //   spotlightGrid <workspace id> <spec JSON | --stdin | --file>   Spotify Wrapped–style square grid where a glowing
-//                                             spotlight sweeps across dim tiles, swells one hero tile while parting
-//                                             neighbors, fades the rest out, and zooms smoothly onto the hero tile
+//                                             spotlight sweeps across dim tiles, swells one hero (or `heroes: [...]`,
+//                                             zooming back out and scanning between each) and zooms into each hero
 //   group <workspace id> <name> [photos...] [{"lock": true}]   group named photos into a labelled layer group
 //   ungroup <workspace id> <name>             ungroup a named layer group (keeps its layers)
 //   copy <workspace id> [photos...]           duplicate named photos (safe inside locked groups); returns new photo numbers

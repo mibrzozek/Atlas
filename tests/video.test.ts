@@ -729,4 +729,40 @@ describe('lock shot to layer', () => {
     const afterRemove = followLockedLayers(afterScale, scaled, [prev[1]]);
     expect(afterRemove.camera[0].lockToLayer).toBeUndefined();
   });
+
+  it('re-emerges the grid from a previous hero when chained spotlight has `from`', () => {
+    const poses = new Map([
+      ['p0', { x: 0, y: 0, width: 100, height: 100 }],
+      ['p1', { x: 140, y: 0, width: 100, height: 100 }],
+      ['p2', { x: 280, y: 0, width: 100, height: 100 }],
+      ['p3', { x: 0, y: 140, width: 100, height: 100 }],
+      ['p4', { x: 140, y: 140, width: 100, height: 100 }],
+      ['p5', { x: 280, y: 140, width: 100, height: 100 }],
+    ]);
+    const chained = [
+      {
+        ...motion('spotlight', [...poses.keys()], 0, 4),
+        from: 'p0',
+        focus: 'p5',
+      },
+    ];
+    // At start (u = 0): previous hero is isolated at scale 1, opacity 1; all others are hidden
+    expect(motionAt(chained, 'p0', 0, [], poses)).toMatchObject({ scale: 1, opacity: 1 });
+    expect(motionAt(chained, 'p5', 0, [], poses).opacity).toBeCloseTo(0, 5);
+    // After re-emergence (u = 0.24 -> t = 0.96): previous hero is lit, other tiles visible again
+    expect(motionAt(chained, 'p0', 0.96, [], poses).opacity).toBeCloseTo(1, 3);
+    expect(motionAt(chained, 'p1', 0.96, [], poses).opacity).toBeGreaterThan(0.1);
+    // Peak swell on new hero `p5` (u = 0.84 -> t = 3.36)
+    expect(motionAt(chained, 'p5', 3.36, [], poses).scale).toBeGreaterThan(2);
+    // End of isolation (u = 1 -> t = 4): new hero settled at 1, previous hero faded to 0
+    expect(motionAt(chained, 'p5', 4, [], poses)).toMatchObject({ scale: 1, opacity: 1 });
+    expect(motionAt(chained, 'p0', 4, [], poses).opacity).toBeCloseTo(0, 5);
+
+    // Round-trips `from` and `focus` through storage
+    const stored = videoFromRow(
+      JSON.parse(JSON.stringify({ ...newVideo(view), motions: chained })),
+    )!;
+    expect(stored.motions[0].from).toBe('p0');
+    expect(stored.motions[0].focus).toBe('p5');
+  });
 });

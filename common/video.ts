@@ -917,6 +917,9 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
         ...(typeof motion.focus === 'string' && motion.focus.length > 0
           ? { focus: motion.focus }
           : undefined),
+        ...(typeof motion.from === 'string' && motion.from.length > 0
+          ? { from: motion.from }
+          : undefined),
       });
     }
   }

@@ -87,6 +87,8 @@ export interface Motion {
   stagger: number;
   /** Optional hero object id for spatial motions like `spotlight` (defaults to last target) */
   focus?: string;
+  /** Optional previous hero id for chained `spotlight` sweeps: fades the grid back in from it */
+  from?: string;
 }
 
 /** Spatial bounds of an object needed by spatial motions like `spotlight` */
@@ -200,11 +202,36 @@ export function motionAt(
   return result;
 }
 
+function spotlightHalo(
+  cx: number,
+  cy: number,
+  px: number,
+  py: number,
+  radius: number,
+  pitch: number,
+  strength: number,
+): MotionTransform {
+  const dist = Math.hypot(cx - px, cy - py);
+  const g = Math.exp(-((dist / radius) ** 2));
+  const scale = lerp(0.62, 1 + 0.35 * strength, g);
+  const opacity = lerp(0.12, 1, Math.pow(g, 0.85));
+  const rep = dist > 1e-3 ? 0.14 * strength * g * Math.min(1, dist / pitch) : 0;
+  return {
+    ...STILL,
+    dx: dist > 1e-3 ? (rep * (cx - px)) / dist : 0,
+    dy: dist > 1e-3 ? (rep * (cy - py)) / dist : 0,
+    scale,
+    opacity,
+  };
+}
+
 /**
  * Spatial "Spotify Wrapped" spotlight wave across a grid of tiles:
- *  1. Sweep (0..0.56): a circular magnification + brightness halo glides across the grid toward `focus`.
- *  2. Lock & Swell (0.56..0.80): `focus` balloons large (~2.15x) while immediate neighbors part gently.
- *  3. Solo Isolation (0.80..1.0): non-focus tiles fade cleanly to 0 while `focus` settles into the camera zoom.
+ *  - When `from` is set, starts with Phase 0 (0..0.24): re-emerges the dim grid around `from` in
+ *    lockstep with the camera zooming back out from the previous hero.
+ *  1. Sweep: a circular magnification + brightness halo glides across the grid toward `focus`.
+ *  2. Lock & Swell: `focus` balloons large (~2.15x) while immediate neighbors part gently.
+ *  3. Solo Isolation: non-focus tiles fade cleanly to 0 while `focus` settles into the camera zoom.
  */
 function spotlightAt(
   motion: Motion,
@@ -222,6 +249,8 @@ function spotlightAt(
   if (heroBox === undefined || myBox === undefined) {
     return STILL;
   }
+  const fromId = motion.from;
+  const fromBox = fromId !== undefined ? poses.get(fromId) : undefined;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -259,29 +288,62 @@ function spotlightAt(
   const u = Math.min(1, Math.max(0, into / length));
   const isHero = id === focusId;
 
-  // Phase 1: Sweep (0 .. 0.56)
-  if (u <= 0.56) {
-    const s = smoothstep(u / 0.56);
-    const p0x = minX + 0.52 * gridW;
-    const p0y = minY + 0.84 * gridH;
-    const p1x = minX + 0.24 * gridW;
-    const p1y = minY + 0.42 * gridH;
+  const hasFrom = fromBox !== undefined;
+  const emergeEnd = hasFrom ? 0.24 : 0;
+  const sweepEnd = hasFrom ? 0.66 : 0.56;
+  const swellEnd = hasFrom ? 0.84 : 0.8;
+
+  // Phase 0 (chained only): Re-emerge grid around previous hero as camera zooms back out
+  if (hasFrom && u <= emergeEnd) {
+    const fx = fromBox.x + fromBox.width / 2;
+    const fy = fromBox.y + fromBox.height / 2;
+    const target = spotlightHalo(cx, cy, fx, fy, radius, pitch, strength);
+    const r = smoothstep(u / emergeEnd);
+    const wasFrom = id === fromId;
+    return {
+      ...STILL,
+      dx: lerp(0, target.dx, r),
+      dy: lerp(0, target.dy, r),
+      scale: lerp(wasFrom ? 1 : 0.45, target.scale, r),
+      opacity: lerp(wasFrom ? 1 : 0, target.opacity, r),
+    };
+  }
+
+  // Phase 1: Curved spotlight sweep across the grid
+  if (u <= sweepEnd) {
+    const s = smoothstep((u - emergeEnd) / (sweepEnd - emergeEnd));
+    let p0x: number;
+    let p0y: number;
+    let p1x: number;
+    let p1y: number;
+    if (hasFrom) {
+      p0x = fromBox.x + fromBox.width / 2;
+      p0y = fromBox.y + fromBox.height / 2;
+      const midX = (p0x + hx) / 2;
+      const midY = (p0y + hy) / 2;
+      const dx = hx - p0x;
+      const dy = hy - p0y;
+      const chord = Math.hypot(dx, dy);
+      const gridCx = (minX + maxX) / 2;
+      const gridCy = (minY + maxY) / 2;
+      // Bow perpendicular to the chord, nudged toward the grid interior so the halo scans across tiles
+      const nx = chord > 1e-3 ? -dy / chord : 0;
+      const ny = chord > 1e-3 ? dx / chord : -1;
+      const toCenter = (gridCx - midX) * nx + (gridCy - midY) * ny;
+      const sign = toCenter >= 0 ? 1 : -1;
+      const bow = Math.max(pitch * 1.1, chord * 0.28) * sign;
+      p1x = Math.min(maxX, Math.max(minX, midX + nx * bow));
+      p1y = Math.min(maxY, Math.max(minY, midY + ny * bow));
+    } else {
+      p0x = minX + 0.52 * gridW;
+      p0y = minY + 0.84 * gridH;
+      p1x = minX + 0.24 * gridW;
+      p1y = minY + 0.42 * gridH;
+    }
     const inv = 1 - s;
     const px = inv * inv * p0x + 2 * inv * s * p1x + s * s * hx;
     const py = inv * inv * p0y + 2 * inv * s * p1y + s * s * hy;
-
-    const dist = Math.hypot(cx - px, cy - py);
-    const g = Math.exp(-((dist / radius) ** 2));
-    const scale = lerp(0.62, 1 + 0.35 * strength, g);
-    const opacity = lerp(0.12, 1, Math.pow(g, 0.85));
-    const rep = dist > 1e-3 ? 0.14 * strength * g * Math.min(1, dist / pitch) : 0;
-    return {
-      ...STILL,
-      dx: dist > 1e-3 ? (rep * (cx - px)) / dist : 0,
-      dy: dist > 1e-3 ? (rep * (cy - py)) / dist : 0,
-      scale,
-      opacity,
-    };
+    return spotlightHalo(cx, cy, px, py, radius, pitch, strength);
   }
 
   const dist = Math.hypot(cx - hx, cy - hy);
@@ -292,9 +354,9 @@ function spotlightAt(
   const haloOpacity = lerp(0.12, 1, Math.pow(g, 0.85));
   const swellPeak = 1 + 1.15 * strength;
 
-  // Phase 2: Lock-on & hero swell (0.56 .. 0.80)
-  if (u <= 0.8) {
-    const p = smoothstep((u - 0.56) / 0.24);
+  // Phase 2: Lock-on & hero swell
+  if (u <= swellEnd) {
+    const p = smoothstep((u - sweepEnd) / (swellEnd - sweepEnd));
     if (isHero) {
       return { ...STILL, scale: lerp(1 + 0.35 * strength, swellPeak, cubicOut(p)), opacity: 1 };
     }
@@ -308,8 +370,8 @@ function spotlightAt(
     };
   }
 
-  // Phase 3: Solo isolation & settle into camera zoom (0.80 .. 1.0)
-  const q = cubicOut((u - 0.8) / 0.2);
+  // Phase 3: Solo isolation & settle into camera zoom
+  const q = cubicOut((u - swellEnd) / (1 - swellEnd));
   if (isHero) {
     return { ...STILL, scale: lerp(swellPeak, 1, q), opacity: 1 };
   }

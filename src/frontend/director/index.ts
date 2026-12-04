@@ -1752,19 +1752,22 @@ export function installDirector(rootStore: RootStore): void {
 
     /**
      * Builds a Spotify Wrapped 2026–style square grid where a glowing magnification spotlight sweeps
-     * across dim tiles, balloons one hero tile while parting its neighbors, fades the rest away, and
-     * zooms smoothly into the hero tile. Commits in one atomic undoable change.
+     * across dim tiles, balloons one hero tile (or a sequence of `heroes`) while parting its
+     * neighbors, fades the rest away, and zooms smoothly into each hero (zooming back out to the
+     * grid between heroes). Commits in one atomic undoable change.
      */
     spotlightGrid: (
       id: string,
       spec: {
         photos: number[] | 'all';
-        hero: number;
+        hero?: number;
+        heroes?: number[];
         columns?: number;
         tileSize?: number;
         gap?: number;
         sweepTime?: number;
         zoomTime?: number;
+        zoomOutTime?: number;
         holdTime?: number;
         heroRoom?: number;
         strength?: number;
@@ -1782,16 +1785,31 @@ export function installDirector(rootStore: RootStore): void {
         throw new Error('spotlightGrid needs at least 2 photos');
       }
       if (!spec || typeof spec !== 'object') {
-        throw new Error('spotlightGrid requires { photos, hero, ... }');
+        throw new Error('spotlightGrid requires { photos, hero | heroes, ... }');
       }
+      const rawHeroes =
+        Array.isArray(spec.heroes) && spec.heroes.length > 0
+          ? spec.heroes
+          : spec.hero !== undefined
+          ? [spec.hero]
+          : [];
+      if (rawHeroes.length === 0) {
+        throw new Error('spotlightGrid requires hero (number) or heroes (non-empty number[])');
+      }
+
       const allPhotoIds = images.map((item) => item.id);
       const selectedIds = photoIds({ photos: allPhotoIds, texts: [], at: new Map() }, spec.photos);
-      const heroId = numbered(allPhotoIds, spec.hero, 'photo');
-      if (!selectedIds.includes(heroId)) {
-        selectedIds.push(heroId);
-      }
+      const heroIds = [...new Set(rawHeroes.map((n) => numbered(allPhotoIds, n, 'photo')))];
       const bgId =
         spec.background !== undefined ? numbered(allPhotoIds, spec.background, 'photo') : undefined;
+      for (const hid of heroIds) {
+        if (hid === bgId) {
+          throw new Error('A hero photo cannot also be the background');
+        }
+        if (!selectedIds.includes(hid)) {
+          selectedIds.push(hid);
+        }
+      }
       const gridIds = selectedIds.filter((pid) => pid !== bgId);
       if (gridIds.length < 2) {
         throw new Error('spotlightGrid needs at least 2 grid photos');
@@ -1801,20 +1819,72 @@ export function installDirector(rootStore: RootStore): void {
       const tileSize = numberOf(spec.tileSize ?? 220, 'tileSize', 40, 2000);
       const gap = numberOf(spec.gap ?? Math.round(tileSize * 0.42), 'gap', 0, 1000);
       const sweepTime = numberOf(spec.sweepTime ?? 2.0, 'sweepTime', 0.4, 20);
-      const zoomTime = numberOf(spec.zoomTime ?? 1.1, 'zoomTime', 0.2, 10);
-      const holdTime = numberOf(spec.holdTime ?? 2.0, 'holdTime', 0, 30);
+      const zoomTime = numberOf(spec.zoomTime ?? 1.0, 'zoomTime', 0.2, 10);
+      const zoomOutTime = numberOf(spec.zoomOutTime ?? 0.85, 'zoomOutTime', 0.2, 10);
+      const holdTime = numberOf(spec.holdTime ?? 1.6, 'holdTime', 0, 30);
       const heroRoom = numberOf(spec.heroRoom ?? 0.14, 'heroRoom', 0, 1);
       const strength = numberOf(spec.strength ?? 1, 'strength', 0, 2);
 
-      // Put the hero in the exact center cell (center row, center column) so neighbors surround it on all sides
-      const orderedIds = gridIds.filter((pid) => pid !== heroId);
-      const totalCount = orderedIds.length + 1;
+      // Place Hero 1 in the exact center cell and space subsequent heroes across interior cells
+      // so every hero is surrounded by neighbors and no two heroes collide while swelling
+      const heroSet = new Set(heroIds);
+      const nonHeroIds = gridIds.filter((pid) => !heroSet.has(pid));
+      const totalCount = gridIds.length;
       const rows = Math.ceil(totalCount / columns);
+      const allSlots = Array.from({ length: totalCount }, (_, idx) => idx);
+      const interiorSlots = allSlots.filter((idx) => {
+        const col = idx % columns;
+        const row = Math.floor(idx / columns);
+        return col > 0 && col < columns - 1 && row > 0 && row < rows - 1;
+      });
+      const chosenSlots: number[] = [];
+      const chosenSet = new Set<number>();
+      const slotPos = (idx: number) => ({ row: Math.floor(idx / columns), col: idx % columns });
       const centerSlot = Math.min(
-        orderedIds.length,
+        totalCount - 1,
         Math.floor(rows / 2) * columns + Math.floor(columns / 2),
       );
-      orderedIds.splice(centerSlot, 0, heroId);
+      chosenSlots.push(centerSlot);
+      chosenSet.add(centerSlot);
+
+      for (let i = 1; i < heroIds.length; i++) {
+        const interiorUnused = interiorSlots.filter((s) => !chosenSet.has(s));
+        const pool =
+          interiorUnused.length > 0 ? interiorUnused : allSlots.filter((s) => !chosenSet.has(s));
+        const prev = slotPos(chosenSlots[i - 1]);
+        let best = pool[0];
+        let bestScore = -Infinity;
+        for (const candidate of pool) {
+          const pos = slotPos(candidate);
+          let minDist = Infinity;
+          for (const taken of chosenSlots) {
+            const tp = slotPos(taken);
+            const d = Math.hypot(pos.row - tp.row, pos.col - tp.col);
+            if (d < minDist) {
+              minDist = d;
+            }
+          }
+          const prevDist = Math.hypot(pos.row - prev.row, pos.col - prev.col);
+          const score = minDist * 10 + prevDist;
+          if (score > bestScore) {
+            bestScore = score;
+            best = candidate;
+          }
+        }
+        chosenSlots.push(best);
+        chosenSet.add(best);
+      }
+
+      const orderedIds = new Array<string>(totalCount);
+      heroIds.forEach((hid, i) => {
+        orderedIds[chosenSlots[i]] = hid;
+      });
+      let nonHeroCursor = 0;
+      for (let idx = 0; idx < totalCount; idx++) {
+        if (orderedIds[idx] === undefined) {
+          orderedIds[idx] = nonHeroIds[nonHeroCursor++];
+        }
+      }
 
       // Offset clear of any non-participating items on the workspace
       const participating = new Set([...orderedIds, ...(bgId !== undefined ? [bgId] : [])]);
@@ -1845,10 +1915,8 @@ export function installDirector(rootStore: RootStore): void {
       // Overview shot frames the full grid cleanly (fitting 9:16 with a small outer margin)
       const gridRect: Rect = { x: originX, y: originY, width: gridW, height: gridH };
       const gridFrame = frameAround(gridRect, aspect, 0.04);
-      const heroRect = tileRects.get(heroId)!;
-      const heroFrame = frameAround(heroRect, aspect, heroRoom);
 
-      // Update items in memory: 1:1 square crop on grid tiles, hero on top, optional background under all
+      // Update items in memory: 1:1 square crop on grid tiles, heroes on top, optional background under all
       const group: LayerGroup = { id: generateId(), name: 'Spotlight Grid', isLocked: true };
       const oldGroups = new Set<string>();
       for (const item of workspace.items.slice()) {
@@ -1897,12 +1965,9 @@ export function installDirector(rootStore: RootStore): void {
         return base;
       });
 
-      // Stack: hero on very top, then other grid tiles, then optional background at the bottom of the group
-      const topDown = [
-        heroId,
-        ...orderedIds.filter((pid) => pid !== heroId),
-        ...(bgId !== undefined ? [bgId] : []),
-      ];
+      // Stack: all heroes on top (so every hero draws above its neighbors when swelling), then other
+      // grid tiles, then optional background at the bottom of the group
+      const topDown = [...heroIds, ...nonHeroIds, ...(bgId !== undefined ? [bgId] : [])];
       nextItems = [...topDown]
         .reverse()
         .reduce((stack, itemId) => moveLayers(stack, new Set([itemId]), 0), nextItems);
@@ -1912,57 +1977,70 @@ export function installDirector(rootStore: RootStore): void {
       const baseMotions = append ? video.motions : [];
       const baseStart = append ? baseCamera.reduce((sum, stop) => sum + stop.length, 0) : 0;
 
-      const newShots: CameraStop[] = [
-        {
+      const round2 = (n: number) => Math.round(n * 100) / 100;
+      const newShots: CameraStop[] = [];
+      const newMotions: Motion[] = [];
+      let cursor = baseStart;
+
+      heroIds.forEach((hid, i) => {
+        const isFirst = i === 0;
+        const heroFrame = frameAround(tileRects.get(hid)!, aspect, heroRoom);
+        const leadIn = isFirst ? 0 : zoomOutTime;
+        const gridShotLen = round2(leadIn + sweepTime);
+        const heroShotLen = round2(zoomTime + holdTime);
+
+        newShots.push({
           id: generateId(),
           frame: gridFrame,
-          length: sweepTime,
-          arrival: 'cut',
-          arrivalTime: DEFAULT_ARRIVAL_TIME,
+          length: gridShotLen,
+          arrival: isFirst ? 'cut' : 'glide',
+          arrivalTime: isFirst ? DEFAULT_ARRIVAL_TIME : zoomOutTime,
           stay: 'still',
           easing: 'smooth',
-        },
-        {
+        });
+        newShots.push({
           id: generateId(),
           frame: heroFrame,
-          length: zoomTime + holdTime,
+          length: heroShotLen,
           arrival: 'glide',
           arrivalTime: zoomTime,
           stay: 'still',
           easing: 'smooth',
-          lockToLayer: heroId,
-        },
-      ];
+          lockToLayer: hid,
+        });
 
-      const spotlightLen = Math.round((sweepTime + zoomTime) * 100) / 100;
-      const newMotions: Motion[] = [
-        {
+        const spotlightLen = round2(leadIn + sweepTime + zoomTime);
+        newMotions.push({
           id: generateId(),
           kind: 'spotlight',
           targets: orderedIds,
-          focus: heroId,
-          start: baseStart,
+          focus: hid,
+          ...(isFirst ? undefined : { from: heroIds[i - 1] }),
+          start: round2(cursor),
           length: spotlightLen,
           strength,
           speed: 1,
           stagger: 0,
-        },
-      ];
-      if (holdTime > 0) {
-        const others = orderedIds.filter((pid) => pid !== heroId);
-        if (others.length > 0) {
-          newMotions.push({
-            id: generateId(),
-            kind: 'hide',
-            targets: others,
-            start: baseStart + spotlightLen - 0.15,
-            length: holdTime + 0.2,
-            strength: 1,
-            speed: 1,
-            stagger: 0,
-          });
+        });
+
+        if (holdTime > 0) {
+          const others = orderedIds.filter((pid) => pid !== hid);
+          if (others.length > 0) {
+            newMotions.push({
+              id: generateId(),
+              kind: 'hide',
+              targets: others,
+              start: round2(cursor + spotlightLen - 0.2),
+              length: round2(holdTime + 0.4),
+              strength: 1,
+              speed: 1,
+              stagger: 0,
+            });
+          }
         }
-      }
+
+        cursor = round2(cursor + gridShotLen + heroShotLen);
+      });
 
       workspace.applySceneAndCamera(
         nextItems,
@@ -1975,9 +2053,10 @@ export function installDirector(rootStore: RootStore): void {
         tiles: orderedIds.length,
         columns,
         rows,
-        hero: spec.hero,
-        start: Math.round(baseStart * 100) / 100,
-        length: Math.round((sweepTime + zoomTime + holdTime) * 100) / 100,
+        heroes: rawHeroes,
+        shots: newShots.length,
+        start: round2(baseStart),
+        length: round2(cursor - baseStart),
       };
     },
 
