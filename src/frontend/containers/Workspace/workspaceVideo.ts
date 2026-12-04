@@ -318,14 +318,41 @@ export async function saveVideo(
         : undefined,
       fastStart: 'in-memory',
     });
+    const count = frameCount(video);
+    // Encode audio up front into a small buffer (~1.4 MB/min) so we can interleave audio and video
+    // chunks chronologically in `mdat`. Writing all video first and all audio at the end forces
+    // mobile players (iOS/Android) to seek tens of megabytes to sync t=0, stalling on frame 0.
+    const audioQueue: Array<{ chunk: EncodedAudioChunk; meta?: EncodedAudioChunkMetadata }> = [];
+    if (hasAudio(video) && !saving.isCancelled()) {
+      saving.onProgress(0.26, 'Mixing the audio');
+      await encodeAudio(video, count / video.fps, (chunk, meta) => {
+        audioQueue.push({ chunk, meta });
+      });
+    }
+    if (saving.isCancelled()) {
+      return undefined;
+    }
+    let audioIndex = 0;
+    const drainAudioUpTo = (timestamp: number) => {
+      while (
+        audioIndex < audioQueue.length &&
+        audioQueue[audioIndex].chunk.timestamp <= timestamp
+      ) {
+        const next = audioQueue[audioIndex++];
+        muxer.addAudioChunk(next.chunk, next.meta);
+      }
+    };
+
     // The encoder's own error: once it has one it is closed, and every call after throws another that
     // would hide it
     let failure: Error | undefined;
     const encoder = new VideoEncoder({
-      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      output: (chunk, meta) => {
+        drainAudioUpTo(chunk.timestamp);
+        muxer.addVideoChunk(chunk, meta);
+      },
       error: (e) => (failure ??= e),
     });
-    const count = frameCount(video);
     try {
       encoder.configure({
         // H.264 Baseline at level 4.2: what this Electron encodes, and what plays everywhere
@@ -351,7 +378,7 @@ export async function saveVideo(
           await new Promise((resolve) => setTimeout(resolve, 1));
         }
         if (i % 10 === 0) {
-          saving.onProgress(0.25 + (0.65 * i) / count, 'Drawing and encoding the frames');
+          saving.onProgress(0.3 + (0.65 * i) / count, 'Drawing and encoding the frames');
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
       }
@@ -369,12 +396,7 @@ export async function saveVideo(
     if (saving.isCancelled()) {
       return undefined;
     }
-    if (hasAudio(video)) {
-      saving.onProgress(0.92, 'Mixing the audio');
-      await encodeAudio(video, count / video.fps, (chunk, meta) =>
-        muxer.addAudioChunk(chunk, meta),
-      );
-    }
+    drainAudioUpTo(Infinity);
     muxer.finalize();
     saving.onProgress(0.97, 'Saving');
     const fileName = `${fileNameOf(options.name) || 'Workspace'}.mp4`;
