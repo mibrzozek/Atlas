@@ -1339,6 +1339,44 @@ export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
+/**
+ * Whether something on a workspace is drawn on the canvas, which is under all elements of the page: it has to
+ * be (too large for an element), better is, can be, or never is (a text, a picture with transparency)
+ */
+export type CanvasUse = 'always' | 'preferred' | 'possible' | 'never';
+
+/**
+ * What is drawn on the canvas, of things from back to front, so that each is still over what it was over: what
+ * is behind something on the canvas and touches it is there too. If that would take something that never is
+ * (a text under a photo under the photo), what prefers the canvas is an element after all
+ */
+export function drawnOnCanvas(
+  backToFront: readonly { id: string; rect: Rect; use: CanvasUse }[],
+): Set<string> {
+  const onCanvas: (typeof backToFront)[number][] = [];
+  const held = new Set<string>();
+  if (backToFront.some(({ use }) => use === 'preferred')) {
+    const fixed: (typeof backToFront)[number][] = [];
+    for (const item of backToFront) {
+      if (item.use === 'never' || fixed.some((behind) => overlaps(behind.rect, item.rect))) {
+        fixed.push(item);
+        held.add(item.id);
+      }
+    }
+  }
+  for (let i = backToFront.length - 1; i >= 0; i--) {
+    const item = backToFront[i];
+    if (
+      item.use === 'always' ||
+      (item.use === 'preferred' && !held.has(item.id)) ||
+      (item.use !== 'never' && onCanvas.some((front) => overlaps(front.rect, item.rect)))
+    ) {
+      onCanvas.push(item);
+    }
+  }
+  return new Set(onCanvas.map(({ id }) => id));
+}
+
 /** The first of each file, in order: a photo once, however many copies of it there are on a workspace */
 export function originalsOf<T extends { fileId: string }>(items: readonly T[]): T[] {
   const seen = new Set<string>();

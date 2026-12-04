@@ -64,7 +64,7 @@
 
 // Images and texts can be picked up, unless it is locked or Space is held for panning
 .workspace[data-locked='false']:not([data-space='true']) .workspace-object,
-.workspace[data-locked='false'][data-over='true']:not([data-space='true']) {
+.workspace[data-locked='false'][data-over='true']:not([data-space='true'], [data-panning='true']) {
   cursor: move;
 }
 

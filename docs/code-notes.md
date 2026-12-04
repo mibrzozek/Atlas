@@ -263,9 +263,11 @@ Probe pitfalls that cost time:
   photos larger than their thumbnail have no element: an element decodes its picture each time it comes into
   the page, and every stop of a zoom loaded up to the whole 24 MP file again. They are drawn on the canvas
   from `ViewPictures`: previews, 1800 px, 4096 px and, after 0.7 s of rest, the whole file, the least recently
-  wanted let go of. The canvas is under the elements, so what lies behind such a photo is drawn there too,
-  small photos get an element from 6 px, and photos with one are on the canvas under it as well, seen until
-  it has its picture. JPEGs only (others may be transparent or move). Measured on a replica of such a
+  wanted let go of. The canvas is under the elements, so what lies behind such a photo is drawn there too, and
+  what lies behind that (`drawnOnCanvas` in `common/workspace.ts`, tested): where that would take a text, or a
+  picture that may be transparent or move (anything but JPEG and BMP), the photo is an element after all. What
+  is dragged counts where it is seen. Small photos get an element from 6 px, and photos with one are on the
+  canvas under it as well, seen until it has its picture. Measured on a replica of such a
   workspace with 24 MP files, in bursts with rests: pictures swapped after a stop 19 → 3 going in, the last
   one after 850 → 6 ms, whole files loaded 6 → 0.
   **The zero of the page** (`.workspace-origin`, `originFor`) moves along with the camera: at 50 million

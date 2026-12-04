@@ -21,6 +21,8 @@ import {
   MIN_ZOOM,
   moveItems,
   nextGroupOrigin,
+  CanvasUse,
+  drawnOnCanvas,
   originFor,
   overlaps,
   panBy,
@@ -709,6 +711,49 @@ describe('SpatialIndex', () => {
     expect(index.query({ x: -1e6, y: -1e6, width: 1e6 + 100, height: 1e6 + 100 })).toEqual(
       new Set(['a']),
     );
+  });
+});
+
+describe('drawnOnCanvas', () => {
+  const at = (id: string, x: number, width: number, use: CanvasUse) => ({
+    id,
+    use,
+    rect: { x, y: 0, width, height: 100 },
+  });
+
+  it('takes what prefers it, and leaves the rest to the page', () => {
+    const items = [at('far', 5000, 50, 'possible'), at('large', 0, 1000, 'preferred')];
+    expect(drawnOnCanvas(items)).toEqual(new Set(['large']));
+  });
+
+  it('takes along everything behind, also what only touches something taken along', () => {
+    const items = [
+      at('c', 1080, 100, 'possible'),
+      at('b', 990, 100, 'possible'),
+      at('a', 0, 1000, 'preferred'),
+      at('in front', 100, 50, 'possible'),
+    ];
+    expect(drawnOnCanvas(items)).toEqual(new Set(['a', 'b', 'c']));
+  });
+
+  it('keeps a large photo over a text as an element, also over one under another photo', () => {
+    const direct = [at('text', 10, 50, 'never'), at('large', 0, 1000, 'preferred')];
+    expect(drawnOnCanvas(direct)).toEqual(new Set());
+    const through = [
+      at('text', 1080, 50, 'never'),
+      at('between', 990, 100, 'possible'),
+      at('large', 0, 1000, 'preferred'),
+    ];
+    expect(drawnOnCanvas(through)).toEqual(new Set());
+  });
+
+  it('takes what is too large for an element whatever is behind it', () => {
+    const items = [
+      at('text', 10, 50, 'never'),
+      at('photo', 100, 50, 'possible'),
+      at('huge', 0, 90_000, 'always'),
+    ];
+    expect(drawnOnCanvas(items)).toEqual(new Set(['huge', 'photo']));
   });
 });
 

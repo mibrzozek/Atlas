@@ -304,8 +304,6 @@ const WorkspaceView = observer(({ workspace }: { workspace: ClientWorkspace }) =
       source={item.kind === 'image' ? images.sources.get(item.fileId) : undefined}
       zoom={settledZoom}
       isSelected={selection.has(item.id)}
-      // While it is cropped, the crop shows it, in front of everything
-      isCropped={cropping?.id === item.id}
       // A sheet under a text in view is in view too
       ink={item.kind === 'text' ? textInk(item, backgrounds) : undefined}
     />

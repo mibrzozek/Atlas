@@ -26,8 +26,8 @@ export const MEDIUM_SIDE = 1800;
 const MAX_LARGE = 4;
 /** The longest side of a large one, in device pixels. Only drawn larger than that, the photo has more to show */
 export const LARGE_SIDE = 4096;
-/** One at all its size (some 100 MB), of what is looked at closely */
-const MAX_FULL = 1;
+/** At all their size (some 100 MB each), of what is looked at closely: two, to compare them */
+const MAX_FULL = 2;
 const MAX_LOADING = 8;
 /** One that could not be read (its thumbnail was not made yet) is tried again after this long, in ms */
 const RETRY_DELAY = 5000;
@@ -71,12 +71,28 @@ export class ViewPictures {
 
   /** What is in view now: kept, and loaded when it is not there */
   want({ previews, medium, large, full }: WantedPictures): void {
-    this.keep('preview', this.previews, previews, MAX_PREVIEWS, this.loadPreview);
-    this.keep('medium', this.medium, medium, MAX_MEDIUM, (s) => this.loadSized(s, MEDIUM_SIDE));
-    this.keep('large', this.large, large, MAX_LARGE, (s) =>
-      this.loadSized(s, LARGE_SIDE, MEDIUM_SIDE),
+    this.keep('preview', this.previews, [...previews], MAX_PREVIEWS, this.loadPreview);
+    // Only of what has more to show than at the size below: the others would take a place for nothing
+    const having = (ids: ReadonlySet<string>, below: number) =>
+      [...ids].filter((id) => this.hasMoreThan(below, id));
+    this.keep('medium', this.medium, having(medium, thumbnailMaxSize), MAX_MEDIUM, (source) =>
+      this.loadSized(source, MEDIUM_SIDE),
     );
-    this.keep('full', this.full, full, MAX_FULL, (s) => this.loadSized(s, Infinity, LARGE_SIDE));
+    this.keep('large', this.large, having(large, MEDIUM_SIDE), MAX_LARGE, (source) =>
+      this.loadSized(source, LARGE_SIDE),
+    );
+    this.keep('full', this.full, having(full, LARGE_SIDE), MAX_FULL, (source) =>
+      this.loadSized(source, Infinity),
+    );
+  }
+
+  private hasMoreThan(side: number, id: string): boolean {
+    const file = this.sources.get(id)?.file;
+    return (
+      file !== undefined &&
+      SHARP_DECODABLE.has(file.extension) &&
+      Math.max(file.width, file.height) > side
+    );
   }
 
   dispose(): void {
@@ -90,11 +106,11 @@ export class ViewPictures {
   private keep(
     kind: 'preview' | 'medium' | 'large' | 'full',
     pictures: Map<string, ImageBitmap>,
-    wanted: ReadonlySet<string>,
+    wanted: readonly string[],
     max: number,
-    load: (source: WorkspaceImageSource) => Promise<ImageBitmap> | undefined,
+    load: (source: WorkspaceImageSource) => Promise<ImageBitmap>,
   ) {
-    for (const id of [...wanted].slice(0, max)) {
+    for (const id of wanted.slice(0, max)) {
       const picture = pictures.get(id);
       if (picture !== undefined) {
         // Most recently wanted goes to the end
@@ -113,12 +129,8 @@ export class ViewPictures {
       ) {
         continue;
       }
-      const loaded = load(source);
-      if (loaded === undefined) {
-        continue;
-      }
       this.loading.add(key);
-      loaded
+      load(source)
         .then((made) => {
           if (this.isDisposed) {
             made.close();
@@ -146,17 +158,9 @@ export class ViewPictures {
   private loadPreview = async (source: WorkspaceImageSource): Promise<ImageBitmap> =>
     createImageBitmap(new Blob([await fse.readFile(source.path)]));
 
-  /** At most `side` large. Undefined when the photo has no more to show than the size `below` it */
-  private loadSized(
-    { file }: WorkspaceImageSource,
-    side: number,
-    below = thumbnailMaxSize,
-  ): Promise<ImageBitmap> | undefined {
-    const longest = Math.max(file.width, file.height);
-    if (!SHARP_DECODABLE.has(file.extension) || longest <= below) {
-      return undefined;
-    }
-    const scale = Math.min(1, side / longest);
+  /** At most `side` large */
+  private loadSized({ file }: WorkspaceImageSource, side: number): Promise<ImageBitmap> {
+    const scale = Math.min(1, side / Math.max(file.width, file.height));
     return sharpImages.drawBitmap(file, {
       width: Math.round(file.width * scale),
       height: Math.round(file.height * scale),

@@ -23,8 +23,6 @@ interface FrameProps {
   /** The zoom the camera came to rest at: how many screen pixels one unit of the workspace is */
   zoom: number;
   isSelected: boolean;
-  /** Whether it is being cropped: then the crop shows it, and this one is not seen */
-  isCropped?: boolean;
   /** The colour of a text (`textInk`): its own, or the one that reads on the paper under it */
   ink?: string;
 }
@@ -36,7 +34,7 @@ interface FrameProps {
 const WorkspaceObject = memo(function WorkspaceObject(
   props: FrameProps & { source: WorkspaceImageSource | undefined },
 ) {
-  const { item, zoom, isSelected, isCropped, source, ink } = props;
+  const { item, zoom, isSelected, source, ink } = props;
   const element = useRef<HTMLDivElement>(null);
 
   // Drawn at its new place: the offset of the drag is done with, in the same frame
@@ -57,7 +55,6 @@ const WorkspaceObject = memo(function WorkspaceObject(
         top: item.y,
         width: item.width,
         height: item.height,
-        visibility: isCropped ? 'hidden' : undefined,
         background:
           item.kind === 'image' && item.border !== undefined ? item.border.color : undefined,
       }}
@@ -170,10 +167,15 @@ export function useSharpSource(
       ? getSharpSize(source.file, screenWidth, screenHeight, 'cover', window.devicePixelRatio)
       : undefined;
   const size = needed !== undefined ? steppedSharpSize(source!.file, needed) : undefined;
-  const [sharp, setSharp] = useState<{ src: string; width: number } | undefined>(() => {
-    const src = size !== undefined ? sharpImages.peek(source!.file.id, size) : undefined;
-    return src !== undefined ? { src, width: size!.width } : undefined;
-  });
+  const fileId = source?.file.id;
+  const [last, setSharp] = useState<{ fileId: string; src: string; width: number } | undefined>(
+    () => {
+      const src = size !== undefined ? sharpImages.peek(fileId!, size) : undefined;
+      return src !== undefined ? { fileId: fileId!, src, width: size!.width } : undefined;
+    },
+  );
+  // Not the one of another image: the crop goes on to the next with the same element
+  const sharp = last?.fileId === fileId ? last : undefined;
   const isFullSize = size !== undefined && size.width >= source!.file.width;
   const sizeKey =
     size === undefined ? 'thumbnail' : isFullSize ? 'full' : `${size.width}x${size.height}`;
@@ -204,7 +206,7 @@ export function useSharpSource(
           preload.src = url;
           await preload.decode();
           if (isWanted) {
-            setSharp({ src: url, width: size.width });
+            setSharp({ fileId: source.file.id, src: url, width: size.width });
           }
         })
         .catch(() => undefined); // the thumbnail stays
