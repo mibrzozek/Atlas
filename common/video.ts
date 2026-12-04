@@ -96,6 +96,8 @@ export interface CameraStop extends InRow {
   easing: Easing;
   /** Layer id this shot is locked to: moving or resizing that layer moves and scales this shot with it */
   lockToLayer?: string;
+  /** Optional semantic tag (e.g. "outro", "hero-1") for stable Director targeting */
+  tag?: string;
 }
 
 export interface LayoutBlock extends InRow {
@@ -917,6 +919,7 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
       ...(typeof stop.lockToLayer === 'string' && stop.lockToLayer.length > 0
         ? { lockToLayer: stop.lockToLayer }
         : undefined),
+      ...(typeof stop.tag === 'string' && stop.tag.length > 0 ? { tag: stop.tag } : undefined),
     });
   }
   for (const stored of Array.isArray(layouts) ? layouts : []) {
@@ -962,6 +965,9 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
           ? { from: motion.from }
           : undefined),
         ...(isNumber(motion.hold) && motion.hold > 0 ? { hold: motion.hold } : undefined),
+        ...(typeof motion.tag === 'string' && motion.tag.length > 0
+          ? { tag: motion.tag }
+          : undefined),
       });
     }
   }

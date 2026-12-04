@@ -49,11 +49,15 @@ export class WorkspacePainter {
       ink ?? '',
       this.style.getPropertyValue('--text-color').trim() || '#000',
     );
-    context.font = `${TEXT_FONT_WEIGHT} ${fontSize}px ${TEXT_FONT_FAMILY}`;
+    const fontWeight = item.fontWeight ?? TEXT_FONT_WEIGHT;
+    const fontFamily = item.fontFamily ?? TEXT_FONT_FAMILY;
+    context.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
     context.textBaseline = 'middle';
-    context.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    context.shadowBlur = Math.max(2, fontSize * 0.22);
-    context.shadowOffsetY = Math.max(1, fontSize * 0.04);
+    if (item.shadow !== false) {
+      context.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      context.shadowBlur = Math.max(2, fontSize * 0.22);
+      context.shadowOffsetY = Math.max(1, fontSize * 0.04);
+    }
     item.text.split('\n').forEach((line, i) => {
       context.fillText(line, at.x, at.y + (i + 0.5) * fontSize * TEXT_LINE_HEIGHT);
     });

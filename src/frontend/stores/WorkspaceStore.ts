@@ -486,7 +486,12 @@ class WorkspaceStore {
    */
   @action.bound async saveVideo(
     workspace: ClientWorkspace,
-    options: { name: string; folder: string; size?: VideoSize },
+    options: {
+      name: string;
+      folder: string;
+      size?: VideoSize;
+      range?: { from: number; to: number };
+    },
   ): Promise<VideoSaveResult> {
     const images = this.imagesOf(workspace);
     const { video } = workspace;

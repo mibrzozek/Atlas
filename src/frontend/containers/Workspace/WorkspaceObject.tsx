@@ -141,9 +141,11 @@ function WorkspaceText({ item, ink }: { item: WorkspaceTextItem; ink?: string })
     <span
       style={{
         fontSize: item.fontSize,
-        fontWeight: TEXT_FONT_WEIGHT,
+        fontFamily: item.fontFamily,
+        fontWeight: item.fontWeight ?? TEXT_FONT_WEIGHT,
         lineHeight: TEXT_LINE_HEIGHT,
         color: ink,
+        textShadow: item.shadow === false ? 'none' : undefined,
       }}
     >
       {item.text}

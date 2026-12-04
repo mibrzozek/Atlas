@@ -91,6 +91,12 @@ export interface WorkspaceTextItem extends WorkspaceObject {
   /** Any CSS colour, also a colour of the theme such as `var(--accent-color)`; empty is the usual */
   color: string;
   fontSize: number;
+  /** Optional CSS font-family override (defaults to `TEXT_FONT_FAMILY`) */
+  fontFamily?: string;
+  /** Optional CSS font-weight override (defaults to `TEXT_FONT_WEIGHT`) */
+  fontWeight?: number;
+  /** Whether a soft drop-shadow is drawn behind the text (defaults to true) */
+  shadow?: boolean;
 }
 
 /** A sheet under images: of a colour and the shape of a paper format, such as A4 */
@@ -1087,7 +1093,12 @@ function evenGaps(
 // Texts
 
 /** How wide a line of text is, in units, with letters of a size: measured where it is drawn */
-export type MeasureText = (line: string, fontSize: number) => number;
+export type MeasureText = (
+  line: string,
+  fontSize: number,
+  fontFamily?: string,
+  fontWeight?: number,
+) => number;
 
 /** The height of a line of text, as a part of the size of its letters */
 export const TEXT_LINE_HEIGHT = 1.25;
@@ -1095,10 +1106,19 @@ export const TEXT_LINE_HEIGHT = 1.25;
 export const MIN_FONT_SIZE = 4;
 
 /** The size a text takes up with letters of this size */
-export function textSize(text: string, fontSize: number, measure: MeasureText): Size {
+export function textSize(
+  text: string,
+  fontSize: number,
+  measure: MeasureText,
+  fontFamily?: string,
+  fontWeight?: number,
+): Size {
   const lines = text.split('\n');
   return {
-    width: Math.max(fontSize / 2, ...lines.map((line) => measure(line, fontSize))),
+    width: Math.max(
+      fontSize / 2,
+      ...lines.map((line) => measure(line, fontSize, fontFamily, fontWeight)),
+    ),
     height: lines.length * fontSize * TEXT_LINE_HEIGHT,
   };
 }
@@ -1131,7 +1151,10 @@ export function changeText(
 ): WorkspaceTextItem {
   const fontSize = Math.max(MIN_FONT_SIZE, changes.fontSize ?? item.fontSize);
   const changed = { ...item, ...changes, fontSize };
-  return { ...changed, ...textSize(changed.text, fontSize, measure) };
+  return {
+    ...changed,
+    ...textSize(changed.text, fontSize, measure, changed.fontFamily, changed.fontWeight),
+  };
 }
 
 // Back to front: the layers
@@ -1621,12 +1644,18 @@ export function workspaceFromRow(row: unknown, measure: MeasureText): WorkspaceR
       continue;
     }
     if (kind === 'text' && typeof item.id === 'string' && typeof text === 'string') {
+      const { fontFamily, fontWeight, shadow } = item as Partial<WorkspaceTextItem>;
       validItems.push({
         kind: 'text',
         id: item.id,
         text,
         color: typeof color === 'string' ? color : '',
         fontSize: isNumber(fontSize) ? fontSize : LABEL_FONT_SIZE,
+        ...(typeof fontFamily === 'string' && fontFamily.length > 0 ? { fontFamily } : undefined),
+        ...(isNumber(fontWeight) && fontWeight >= 100 && fontWeight <= 900
+          ? { fontWeight }
+          : undefined),
+        ...(typeof shadow === 'boolean' ? { shadow } : undefined),
         x,
         y,
         z,

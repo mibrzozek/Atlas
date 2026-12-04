@@ -10,6 +10,7 @@
  * `audio/` (a song is a plain name, matched against what is really there), the sound effects in
  * `audio/sfx/` (the same), and new files in `demo/`; no answer carries a path.
  */
+import { execFile } from 'child_process';
 import crypto from 'crypto';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import fse from 'fs-extra';
@@ -202,6 +203,71 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
     return names.flat().sort();
   };
 
+  /**
+   * Normalizes a WebCodecs-muxed MP4 in-place via FFmpeg (H.264 High 4.1, yuv420p, BT.709, 1s GOP,
+   * AAC 192k 48kHz, +faststart) so mobile players (Android Pixel, Google Drive, Instagram Reels)
+   * decode frame 0 immediately with no level/SAR/VUI mismatch. Degrades cleanly if ffmpeg is absent.
+   */
+  const normalizeMp4 = (filePath: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      const bin = process.env.FFMPEG_PATH || 'ffmpeg';
+      const tmpPath = `${filePath}.norm.mp4`;
+      execFile(
+        bin,
+        [
+          '-y',
+          '-i',
+          filePath,
+          '-c:v',
+          'libx264',
+          '-profile:v',
+          'high',
+          '-level',
+          '4.1',
+          '-pix_fmt',
+          'yuv420p',
+          '-crf',
+          '18',
+          '-g',
+          '30',
+          '-keyint_min',
+          '30',
+          '-sc_threshold',
+          '0',
+          '-color_primaries',
+          'bt709',
+          '-color_trc',
+          'bt709',
+          '-colorspace',
+          'bt709',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '192k',
+          '-ar',
+          '48000',
+          '-movflags',
+          '+faststart',
+          tmpPath,
+        ],
+        { timeout: 10 * 60_000, windowsHide: true },
+        async (err) => {
+          if (err) {
+            await fse.remove(tmpPath).catch(() => undefined);
+            resolve(false);
+            return;
+          }
+          try {
+            await fse.move(tmpPath, filePath, { overwrite: true });
+            resolve(true);
+          } catch {
+            await fse.remove(tmpPath).catch(() => undefined);
+            resolve(false);
+          }
+        },
+      );
+    });
+
   const run = async (method: string, args: unknown[]): Promise<DirectorAnswer> => {
     if (method === 'whoAmI') {
       return { ok: true, result: { kind } };
@@ -265,22 +331,40 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
       return inPage('addAsset', [workspace, path.join(generated, name), generated]);
     }
     if (method === 'save') {
-      const [workspace, size] = args;
+      const [workspace, size, rawOpts] = args;
       if (size !== 'phone' && size !== 'phone-full' && size !== 'full') {
         return { ok: false, error: 'The size is phone, phone-full or full' };
       }
+      const opts =
+        rawOpts !== undefined && typeof rawOpts === 'object' && rawOpts !== null
+          ? (rawOpts as { normalize?: boolean })
+          : {};
+      const wantNormalize = opts.normalize ?? size === 'phone-full';
       const targetDir = size === 'phone-full' ? desktop : demo;
       await fse.mkdir(targetDir).catch(() => undefined);
       const answer = await inPage('save', [workspace, size, targetDir]);
-      // The name of the new file (with Desktop/ tag for phone-full), never the full OS path
+      if (!answer.ok || typeof answer.result !== 'string') {
+        return answer;
+      }
+      const normalized = wantNormalize ? await normalizeMp4(answer.result) : false;
+      const label =
+        size === 'phone-full'
+          ? `Desktop/${path.basename(answer.result)}`
+          : path.basename(answer.result);
+      // Never leak the full OS path; include normalization status when requested
+      return wantNormalize
+        ? { ok: true, result: { file: label, normalized } }
+        : { ok: true, result: label };
+    }
+    if (method === 'clip') {
+      const [workspace, from, to, size = 'phone'] = args;
+      if (size !== 'phone' && size !== 'phone-full' && size !== 'full') {
+        return { ok: false, error: 'The size is phone, phone-full or full' };
+      }
+      await fse.mkdir(demo).catch(() => undefined);
+      const answer = await inPage('clip', [workspace, from, to, size, demo]);
       return answer.ok && typeof answer.result === 'string'
-        ? {
-            ok: true,
-            result:
-              size === 'phone-full'
-                ? `Desktop/${path.basename(answer.result)}`
-                : path.basename(answer.result),
-          }
+        ? { ok: true, result: path.basename(answer.result) }
         : answer;
     }
     return inPage(method, args);

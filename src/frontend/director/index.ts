@@ -32,6 +32,7 @@ import {
   stateAt,
   VIDEO_FORMATS,
   VideoBackdrop,
+  videoBeats,
   videoLength,
   VideoProject,
   VideoSize,
@@ -63,6 +64,7 @@ import {
   DirectorAnswer,
   READY_CHANNEL,
 } from '../../director/channels';
+import { TEXT_FONT_FAMILY, TEXT_FONT_WEIGHT } from '../containers/Workspace/measureText';
 import { WorkspacePainter } from '../containers/Workspace/paintWorkspace';
 import {
   decodeAt,
@@ -82,6 +84,7 @@ import {
   isTextCutOff,
   MotionChanges,
   motionChanges,
+  motionSpanInfo,
   numbered,
   numberOf,
   parseBatchSteps,
@@ -89,6 +92,8 @@ import {
   photoNumbers,
   pixelDiff,
   Places,
+  requireObject,
+  resolveBlock,
   resolveShotLock,
   seamPairs,
   ShotChanges,
@@ -587,10 +592,22 @@ export function installDirector(rootStore: RootStore): void {
     },
 
     /**
-     * Metadata for every photo layer on the workspace (basename only, never a disk path): number,
-     * stable fileId, filename, aspect, bounds, group name, and whether it is a duplicate layer.
+     * Metadata for photo layers on the workspace (basename only, never a disk path): number,
+     * stable fileId, filename, dateCreated, aspect, bounds, group name, and whether it is a copy.
+     * Optional filter: `{ month?, orientation?: 'landscape' | 'portrait' | 'square', group?, originalsOnly? }`.
      */
-    photosInfo: async (id: string) => {
+    photosInfo: async (
+      id: string,
+      filter?: {
+        month?: number | string;
+        orientation?: 'landscape' | 'portrait' | 'square';
+        group?: string;
+        originalsOnly?: boolean;
+      },
+    ) => {
+      if (filter !== undefined) {
+        requireObject(filter, 'filter');
+      }
       const workspace = workspaceOf(id);
       const images = imagesOf(workspace);
       const prepared = workspaceStore.imagesOf(workspace)?.sources;
@@ -603,27 +620,71 @@ export function installDirector(rootStore: RootStore): void {
           : undefined;
       const groupNames = new Map(workspace.groupsInUse.map((g) => [g.id, g.name]));
       const seenFiles = new Set<string>();
-      return images.map((item, i) => {
+      const rows = images.map((item, i) => {
         const isCopy = seenFiles.has(item.fileId);
         seenFiles.add(item.fileId);
         const source = prepared?.get(item.fileId) ?? fetched?.get(item.fileId);
+        const created =
+          source?.file.dateCreated instanceof Date ? source.file.dateCreated : undefined;
         return {
-          n: i + 1,
-          fileId: item.fileId,
-          name: source?.name,
-          dateCreated:
-            source?.file.dateCreated instanceof Date
-              ? source.file.dateCreated.toISOString()
+          publicRow: {
+            n: i + 1,
+            fileId: item.fileId,
+            name: source?.name,
+            dateCreated: created?.toISOString(),
+            aspect: Math.round(item.imageAspect * 1000) / 1000,
+            width: Math.round(item.width * 10) / 10,
+            height: Math.round(item.height * 10) / 10,
+            x: Math.round(item.x * 10) / 10,
+            y: Math.round(item.y * 10) / 10,
+            group: item.groupId !== undefined ? groupNames.get(item.groupId) : undefined,
+            isCopy,
+          },
+          month: created !== undefined ? created.getMonth() + 1 : undefined,
+          ym:
+            created !== undefined
+              ? `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, '0')}`
               : undefined,
-          aspect: Math.round(item.imageAspect * 1000) / 1000,
-          width: Math.round(item.width * 10) / 10,
-          height: Math.round(item.height * 10) / 10,
-          x: Math.round(item.x * 10) / 10,
-          y: Math.round(item.y * 10) / 10,
-          group: item.groupId !== undefined ? groupNames.get(item.groupId) : undefined,
-          isCopy,
         };
       });
+      return rows
+        .filter(({ publicRow: row, month, ym }) => {
+          if (filter?.originalsOnly === true && row.isCopy) {
+            return false;
+          }
+          if (filter?.group !== undefined && row.group !== filter.group) {
+            return false;
+          }
+          if (filter?.orientation !== undefined) {
+            if (filter.orientation === 'landscape' && row.aspect <= 1.05) {
+              return false;
+            }
+            if (filter.orientation === 'portrait' && row.aspect >= 0.95) {
+              return false;
+            }
+            if (filter.orientation === 'square' && (row.aspect < 0.95 || row.aspect > 1.05)) {
+              return false;
+            }
+          }
+          if (filter?.month !== undefined) {
+            if (typeof filter.month === 'number') {
+              if (month !== filter.month) {
+                return false;
+              }
+            } else {
+              const mStr = String(filter.month).trim();
+              if (/^\d{1,2}$/.test(mStr)) {
+                if (month !== Number(mStr)) {
+                  return false;
+                }
+              } else if (ym !== mStr) {
+                return false;
+              }
+            }
+          }
+          return true;
+        })
+        .map(({ publicRow }) => publicRow);
     },
 
     /** Removes named photo layers from the workspace (never touches files on disk) */
@@ -879,6 +940,115 @@ export function installDirector(rootStore: RootStore): void {
       throw new Error('error' in result ? result.error : 'It was stopped');
     },
 
+    /** Fast range-limited preview MP4 (`from`..`to` seconds) into `folder` (demo/) for checking transitions in motion */
+    clip: async (id: string, from: number, to: number, size: VideoSize, folder: string) => {
+      const workspace = workspaceOf(id);
+      const video = videoOf(workspace);
+      const maxLen = videoLength(video);
+      const startSec = numberOf(from, 'from', 0, Math.max(0.1, maxLen));
+      const endSec = numberOf(to, 'to', startSec + 0.1, Math.max(startSec + 0.1, maxLen + 0.1));
+      await ready(workspace);
+      const tagLabel = `${Math.round(startSec * 10) / 10}s-${Math.round(endSec * 10) / 10}s`;
+      const result = await workspaceStore.saveVideo(workspace, {
+        name: `${workspace.name} clip ${tagLabel}`,
+        folder,
+        size,
+        range: { from: startSec, to: endSec },
+      });
+      if ('saved' in result) {
+        return result.saved;
+      }
+      throw new Error('error' in result ? result.error : 'It was stopped');
+    },
+
+    /** Detected BPM, beat/bar timestamps, and swells of the workspace's song in video time */
+    beats: (id: string) => {
+      const workspace = workspaceOf(id);
+      const video = videoOf(workspace);
+      const { music } = video;
+      if (music === undefined) {
+        throw new Error('Give it a song first');
+      }
+      const round2 = (n: number) => Math.round(n * 100) / 100;
+      const len = videoLength(video);
+      const allBeats = videoBeats(video)
+        .filter((t) => t >= 0 && t <= Math.max(len, music.duration))
+        .map(round2);
+      const bars = allBeats.filter((_, idx) => idx % 4 === 0);
+      const swells = videoSwells(video)
+        .filter((t) => t >= 0 && t <= Math.max(len, music.duration))
+        .map(round2);
+      const beatLength = music.bpm > 0 ? round2(60 / music.bpm) : undefined;
+      const barLength = music.bpm > 0 ? round2(240 / music.bpm) : undefined;
+      return {
+        song: music.name,
+        bpm: Math.round(music.bpm),
+        beatLength,
+        barLength,
+        start: round2(music.start),
+        trim: round2(music.trim),
+        duration: round2(music.duration),
+        videoLength: round2(len),
+        beats: allBeats,
+        bars,
+        swells,
+      };
+    },
+
+    /** Curated list of display/editorial/sans/serif/mono fonts installed and renderable on this machine */
+    fonts: () => {
+      const candidates = [
+        'Bahnschrift',
+        'Segoe UI',
+        'Segoe UI Variable',
+        'Franklin Gothic Medium',
+        'Impact',
+        'Century Gothic',
+        'Trebuchet MS',
+        'Georgia',
+        'Garamond',
+        'Palatino Linotype',
+        'Bodoni MT',
+        'Baskerville Old Face',
+        'Rockwell',
+        'Gill Sans MT',
+        'Candara',
+        'Corbel',
+        'Calibri',
+        'Consolas',
+        'Courier New',
+        'Arial Black',
+        'Helvetica Neue',
+        'Avenir Next',
+        'Futura',
+        'Inter',
+        'Montserrat',
+        'Bebas Neue',
+        'Playfair Display',
+        'Oswald',
+        'Space Grotesk',
+        'DM Sans',
+      ];
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d')!;
+      const probe = 'mmmmmmmmmmlli1234567890W';
+      const baseWidths = ['monospace', 'sans-serif', 'serif'].map((base) => {
+        ctx.font = `700 48px ${base}`;
+        return ctx.measureText(probe).width;
+      });
+      const available = candidates.filter((family) => {
+        return ['monospace', 'sans-serif', 'serif'].some((base, idx) => {
+          ctx.font = `700 48px "${family}", ${base}`;
+          return Math.abs(ctx.measureText(probe).width - baseWidths[idx]) > 0.5;
+        });
+      });
+      return {
+        defaultFont: TEXT_FONT_FAMILY,
+        defaultWeight: TEXT_FONT_WEIGHT,
+        available,
+      };
+    },
+
     /** Moments of its video side by side, small (`width`: 120 to 1080): a JPEG as data, to look at */
     picture: async (id: string, times: number[], options: { width?: number } = {}) => {
       const workspace = workspaceOf(id);
@@ -938,8 +1108,17 @@ export function installDirector(rootStore: RootStore): void {
      */
     contact: async (
       id: string,
-      options: { width?: number; from?: number; grid?: boolean; photos?: number[] } = {},
+      options: {
+        width?: number;
+        from?: number;
+        grid?: boolean;
+        photos?: number[];
+        month?: number | string;
+        orientation?: 'landscape' | 'portrait' | 'square';
+        group?: string;
+      } = {},
     ) => {
+      requireObject(options, 'options');
       const workspace = workspaceOf(id);
       const photos = imagesOf(workspace);
       if (photos.length === 0) {
@@ -955,6 +1134,22 @@ export function installDirector(rootStore: RootStore): void {
         page = picked
           .slice(0, MAX_CONTACT_PHOTOS)
           .map((item) => ({ item, n: numbers.get(item.id)! }));
+      } else if (
+        options.month !== undefined ||
+        options.orientation !== undefined ||
+        options.group !== undefined
+      ) {
+        const matched = (await commands.photosInfo(id, {
+          month: options.month,
+          orientation: options.orientation,
+          group: options.group,
+          originalsOnly: true,
+        })) as Array<{ n: number }>;
+        const first = numberOf(options.from ?? 1, 'from', 1, photos.length);
+        page = matched
+          .filter((row) => row.n >= first)
+          .slice(0, MAX_CONTACT_PHOTOS)
+          .map((row) => ({ item: photos[row.n - 1], n: row.n }));
       } else {
         const first = numberOf(options.from ?? 1, 'from', 1, photos.length);
         page = originalsOf(photos)
@@ -1172,10 +1367,18 @@ export function installDirector(rootStore: RootStore): void {
       });
     },
 
-    /** Every shot, layout and motion of its video, numbered, with what they do: what the edits change */
-    timeline: (id: string) => {
+    /**
+     * Every shot, layout and motion of its video, numbered, with what they do: what the edits change.
+     * Optional filter: `{ summary?: boolean, kind?: string, at?: number, tag?: string }`.
+     */
+    timeline: (
+      id: string,
+      options: { summary?: boolean; kind?: string; at?: number; tag?: string } = {},
+    ) => {
+      requireObject(options, 'options');
       const workspace = workspaceOf(id);
       const video = videoOf(workspace);
+      const summary = options.summary === true;
       const allPlaces = placesAt(workspace, 0);
       const shotStarts = startsOf(video.camera);
       const layoutStarts = startsOf(video.layouts);
@@ -1209,7 +1412,8 @@ export function installDirector(rootStore: RootStore): void {
             ...(stop.lockToLayer !== undefined
               ? { lockedTo: allPlaces.photos.indexOf(stop.lockToLayer) + 1 || undefined }
               : {}),
-            shows: photoNumbers(places, shown),
+            ...(stop.tag !== undefined ? { tag: stop.tag } : {}),
+            ...(summary ? { showsCount: shown.length } : { shows: photoNumbers(places, shown) }),
             frame: [stop.frame.x, stop.frame.y, stop.frame.width, stop.frame.height].map(
               Math.round,
             ),
@@ -1227,6 +1431,35 @@ export function installDirector(rootStore: RootStore): void {
           },
         };
       });
+      const shotRows = found
+        .map((shot) => shot.row)
+        .filter((row) => (options.tag !== undefined ? row.tag === options.tag : true));
+      const motionRows = video.motions
+        .map((motion, i) => ({
+          n: i + 1,
+          kind: motion.kind,
+          ...(motion.tag !== undefined ? { tag: motion.tag } : {}),
+          at: tenths(motion.start),
+          length: tenths(motion.length),
+          strength: tenths(motion.strength),
+          speed: tenths(motion.speed),
+          stagger: Math.round(motion.stagger * 100) / 100,
+          ...(summary
+            ? { photoCount: motion.targets.length }
+            : { photos: photoNumbers(allPlaces, motion.targets) }),
+        }))
+        .filter((row) => {
+          if (options.kind !== undefined && row.kind !== options.kind) {
+            return false;
+          }
+          if (options.tag !== undefined && row.tag !== options.tag) {
+            return false;
+          }
+          if (options.at !== undefined && Math.abs(row.at - Number(options.at)) > 0.15) {
+            return false;
+          }
+          return true;
+        });
       return {
         length: tenths(videoLength(video)),
         isEndSet: video.end !== undefined,
@@ -1234,9 +1467,8 @@ export function installDirector(rootStore: RootStore): void {
         background: video.background,
         photos: allPlaces.photos.length,
         /** The photos by their shape: wider than high, or not */
-        wide: shaped(true),
-        tall: shaped(false),
-        shots: found.map((shot) => shot.row),
+        ...(summary ? {} : { wide: shaped(true), tall: shaped(false) }),
+        shots: shotRows,
         warnings: timelineWarnings(
           found.map((shot) => shot.facts),
           beat,
@@ -1248,16 +1480,7 @@ export function installDirector(rootStore: RootStore): void {
           transition: tenths(layout.transition),
           easing: layout.easing,
         })),
-        motions: video.motions.map((motion, i) => ({
-          n: i + 1,
-          kind: motion.kind,
-          at: tenths(motion.start),
-          length: tenths(motion.length),
-          strength: tenths(motion.strength),
-          speed: tenths(motion.speed),
-          stagger: Math.round(motion.stagger * 100) / 100,
-          photos: photoNumbers(allPlaces, motion.targets),
-        })),
+        motions: motionRows,
         music:
           video.music === undefined
             ? undefined
@@ -1296,17 +1519,19 @@ export function installDirector(rootStore: RootStore): void {
       return subject ?? 'removed';
     },
 
-    /** A shot changed (`ShotChanges` in `edits.ts`): one change to undo */
-    setShot: (id: string, n: number, changes: ShotChanges) => {
+    /** A shot changed (`ShotChanges` in `edits.ts`), by number or `tag`: one change to undo */
+    setShot: (id: string, ref: number | string, changes: ShotChanges) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
-      const stop = numbered(videoOf(workspace).camera, n, 'shot');
+      const stop = resolveBlock(videoOf(workspace).camera, ref, 'shot');
       workspace.rememberVideo();
-      changeShot(workspace, stop.id, changes ?? {});
+      changeShot(workspace, stop.id, changes);
       return 'changed';
     },
 
     /** A new shot after shot `after` (0: the first), of `changes`; the end of the video stays put */
     addShot: (id: string, after: number, changes: ShotChanges = {}) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
       const video = videoOf(workspace);
       const at = numberOf(after, 'after', 0, video.camera.length);
@@ -1324,7 +1549,7 @@ export function installDirector(rootStore: RootStore): void {
       return { shot: at + 1, shots: videoOf(workspace).camera.length };
     },
 
-    /** A new motion of photos (numbers, or "all") from `start`; then `changes` */
+    /** A new motion of photos (numbers, or "all") from `start`; then `changes`. Warns if stagger overflows `length` */
     addMotion: (
       id: string,
       kind: string,
@@ -1332,6 +1557,7 @@ export function installDirector(rootStore: RootStore): void {
       start: number,
       changes: MotionChanges = {},
     ) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
       videoOf(workspace);
       const places = placesAt(workspace, 0);
@@ -1347,17 +1573,30 @@ export function installDirector(rootStore: RootStore): void {
       const added = workspace.selectedBlock!.id;
       workspace.clearBlockSelection();
       workspace.changeMotion(added, checked);
-      return { motion: videoOf(workspace).motions.length };
+      const finalMotion = videoOf(workspace).motions.find((m) => m.id === added)!;
+      const span = motionSpanInfo(
+        finalMotion.targets.length,
+        finalMotion.length,
+        finalMotion.stagger,
+      );
+      return {
+        motion: videoOf(workspace).motions.length,
+        ...(finalMotion.tag !== undefined ? { tag: finalMotion.tag } : {}),
+        ...span,
+      };
     },
 
-    /** A motion changed (`MotionChanges` in `edits.ts`): one change to undo */
-    setMotion: (id: string, n: number, changes: MotionChanges) => {
+    /** A motion changed (`MotionChanges` in `edits.ts`), by number or `tag`: one change to undo */
+    setMotion: (id: string, ref: number | string, changes: MotionChanges) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
-      const motion = numbered(videoOf(workspace).motions, n, 'motion');
-      const checked = motionChanges(changes ?? {}, placesAt(workspace, 0));
+      const motion = resolveBlock(videoOf(workspace).motions, ref, 'motion');
+      const checked = motionChanges(changes, placesAt(workspace, 0));
       workspace.rememberVideo();
       workspace.changeMotion(motion.id, checked);
-      return 'changed';
+      const updated = videoOf(workspace).motions.find((m) => m.id === motion.id)!;
+      const span = motionSpanInfo(updated.targets.length, updated.length, updated.stagger);
+      return span.warning !== undefined ? { changed: true, ...span } : 'changed';
     },
 
     /** A layout's length, how long its photos take to glide there, and how: one change to undo */
@@ -1366,9 +1605,10 @@ export function installDirector(rootStore: RootStore): void {
       n: number,
       changes: { length?: number; transition?: number; easing?: string },
     ) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
       const layout = numbered(videoOf(workspace).layouts, n, 'layout');
-      const { length, transition, easing } = changes ?? {};
+      const { length, transition, easing } = changes;
       if (easing !== undefined && !EASINGS.some((e) => e.easing === easing)) {
         throw new Error(`easing is ${EASINGS.map((e) => e.easing).join(', ')}`);
       }
@@ -1386,7 +1626,7 @@ export function installDirector(rootStore: RootStore): void {
     },
 
     /**
-     * Shots, layouts, motions or sound effects removed: by their numbers, or (motions) every one of a kind,
+     * Shots, layouts, motions or sound effects removed: by their numbers, by `tag`, or (motions) every one of a kind,
      * such as "pulse". One change to undo
      */
     remove: (id: string, lane: keyof typeof LANES | 'sound', ...which: (number | string)[]) => {
@@ -1404,14 +1644,21 @@ export function installDirector(rootStore: RootStore): void {
       if (!Object.prototype.hasOwnProperty.call(LANES, lane)) {
         throw new Error('Remove a shot, layout, motion or sound');
       }
-      const blocks: readonly { id: string; kind?: string }[] =
+      const blocks: readonly { id: string; kind?: string; tag?: string }[] =
         lane === 'shot' ? video.camera : lane === 'layout' ? video.layouts : video.motions;
       const ids = new Set(
-        which.flatMap((w) =>
-          lane === 'motion' && typeof w === 'string' && !/^\d+$/.test(w)
-            ? video.motions.filter((m) => m.kind === w).map((m) => m.id)
-            : [numbered(blocks, w, lane).id],
-        ),
+        which.flatMap((w) => {
+          if (typeof w === 'string' && !/^\d+$/.test(w)) {
+            const byTag = blocks.filter((b) => b.tag === w).map((b) => b.id);
+            if (byTag.length > 0) {
+              return byTag;
+            }
+            if (lane === 'motion') {
+              return video.motions.filter((m) => m.kind === w).map((m) => m.id);
+            }
+          }
+          return [numbered(blocks, w, lane).id];
+        }),
       );
       if (ids.size === 0) {
         throw new Error('Nothing to remove');
@@ -1449,10 +1696,11 @@ export function installDirector(rootStore: RootStore): void {
      * gives it: one change to undo. Its number after the change (they are in time order)
      */
     setSound: (id: string, n: number, changes: { at?: number; volume?: number } = {}) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
       const video = videoOf(workspace);
       const sound = numbered(soundsByTime(video), n, 'sound');
-      const { at, volume } = changes ?? {};
+      const { at, volume } = changes;
       const checked = {
         ...(at !== undefined ? { at: numberOf(at, 'at', 0, 3600) } : {}),
         ...(volume !== undefined
@@ -1466,12 +1714,13 @@ export function installDirector(rootStore: RootStore): void {
 
     /** Where its song begins in the video, how much of the song's start is skipped, how loud it is */
     setMusic: (id: string, changes: { start?: number; trim?: number; volume?: number }) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
       const { music } = videoOf(workspace);
       if (music === undefined) {
         throw new Error('Give it a song first');
       }
-      const { start, trim, volume } = changes ?? {};
+      const { start, trim, volume } = changes;
       workspace.rememberVideo();
       workspace.changeMusic({
         ...(start !== undefined ? { start: numberOf(start, 'start', 0, 3600) } : {}),
@@ -1491,9 +1740,10 @@ export function installDirector(rootStore: RootStore): void {
         backdrop?: VideoBackdrop | BackdropKind | null;
       },
     ) => {
+      requireObject(changes, 'changes');
       const workspace = workspaceOf(id);
       videoOf(workspace);
-      const { fps, background, backdrop } = changes ?? {};
+      const { fps, background, backdrop } = changes;
       const rate = FRAME_RATES.find((r) => r === Number(fps));
       if (fps !== undefined && rate === undefined) {
         throw new Error(`fps is ${FRAME_RATES.join(' or ')}`);
@@ -1909,6 +2159,12 @@ export function installDirector(rootStore: RootStore): void {
         background?: number;
         backdrop?: VideoBackdrop | BackdropKind | null;
         append?: boolean;
+        /** Optional simultaneous grid entrance fade-in (`true` or `{ length?, speed? }`, stagger 0) */
+        entrance?: boolean | { length?: number; speed?: number };
+        /** Optional typography override for hero captions */
+        font?: string;
+        weight?: number;
+        shadow?: boolean;
       },
     ) => {
       const workspace = workspaceOf(id);
@@ -2180,8 +2436,20 @@ export function installDirector(rootStore: RootStore): void {
         const heroCenterX = fullRect.x + fullRect.width / 2;
         let yCursor = fullRect.y + fullRect.height + refSize * 0.075;
         const ids: string[] = [];
+        const captionFont =
+          typeof spec.font === 'string' && spec.font.trim().length > 0
+            ? spec.font.trim()
+            : undefined;
+        const captionWeight =
+          spec.weight !== undefined
+            ? Math.round(numberOf(spec.weight, 'weight', 100, 900))
+            : undefined;
+        const captionShadow = typeof spec.shadow === 'boolean' ? spec.shadow : undefined;
         for (const line of lines) {
-          const textWidth = Math.max(20, workspaceStore.measureText(line.text, line.size));
+          const textWidth = Math.max(
+            20,
+            workspaceStore.measureText(line.text, line.size, captionFont, captionWeight),
+          );
           const textHeight = Math.ceil(line.size * 1.25);
           const textId = generateId();
           captionItems.push({
@@ -2190,6 +2458,9 @@ export function installDirector(rootStore: RootStore): void {
             text: line.text,
             color: line.color,
             fontSize: line.size,
+            ...(captionFont !== undefined ? { fontFamily: captionFont } : undefined),
+            ...(captionWeight !== undefined ? { fontWeight: captionWeight } : undefined),
+            ...(captionShadow !== undefined ? { shadow: captionShadow } : undefined),
             x: heroCenterX - textWidth / 2,
             y: yCursor,
             width: textWidth,
@@ -2226,6 +2497,22 @@ export function installDirector(rootStore: RootStore): void {
       const newShots: CameraStop[] = [];
       const newMotions: Motion[] = [];
       let cursor = baseStart;
+
+      // Optional simultaneous entrance fade-in on all grid tiles (stagger: 0 so Hero 1 is never hidden)
+      if (spec.entrance === true || (typeof spec.entrance === 'object' && spec.entrance !== null)) {
+        const entObj = typeof spec.entrance === 'object' ? spec.entrance : {};
+        newMotions.push({
+          id: generateId(),
+          kind: 'fade-in',
+          tag: 'spotlight-entrance',
+          targets: orderedIds,
+          start: round2(baseStart),
+          length: numberOf(entObj.length ?? 0.35, 'entrance.length', 0.1, 10),
+          strength: 1,
+          speed: numberOf(entObj.speed ?? 2.0, 'entrance.speed', 0.1, 5),
+          stagger: 0,
+        });
+      }
 
       heroIds.forEach((hid, i) => {
         const isFirst = i === 0;
@@ -2332,7 +2619,14 @@ export function installDirector(rootStore: RootStore): void {
     addCard: (
       id: string,
       spec: {
-        lines: Array<{ text: string; size?: number; color?: string }>;
+        lines: Array<{
+          text: string;
+          size?: number;
+          color?: string;
+          font?: string;
+          weight?: number;
+          shadow?: boolean;
+        }>;
         length: number;
         arrival?: 'cut' | 'glide' | 'whip';
         arrivalTime?: number;
@@ -2342,14 +2636,21 @@ export function installDirector(rootStore: RootStore): void {
         stagger?: number;
         frameWidth?: number;
         append?: boolean;
+        /** Optional typography override for all lines (per-line overrides take precedence) */
+        font?: string;
+        weight?: number;
+        shadow?: boolean;
+        /** Optional semantic tag applied to this card's shot and motions */
+        tag?: string;
       },
     ) => {
+      requireObject(spec, 'spec');
       const workspace = workspaceOf(id);
       if (workspace.isLocked) {
         throw new Error('The workspace is locked');
       }
       const video = videoOf(workspace);
-      if (!spec || !Array.isArray(spec.lines) || spec.lines.length === 0) {
+      if (!Array.isArray(spec.lines) || spec.lines.length === 0) {
         throw new Error('addCard requires { lines: [{ text, size?, color? }], length }');
       }
       const length = numberOf(spec.length, 'length', 0.2, 60);
@@ -2362,6 +2663,15 @@ export function installDirector(rootStore: RootStore): void {
       const aspect = video.width / video.height;
       const frameW = numberOf(spec.frameWidth ?? 1080, 'frameWidth', 300, 4000);
       const frameH = Math.round(frameW / aspect);
+      const cardTag =
+        typeof spec.tag === 'string' && spec.tag.trim().length > 0 ? spec.tag.trim() : undefined;
+      const defaultFont =
+        typeof spec.font === 'string' && spec.font.trim().length > 0 ? spec.font.trim() : undefined;
+      const defaultWeight =
+        spec.weight !== undefined
+          ? Math.round(numberOf(spec.weight, 'weight', 100, 900))
+          : undefined;
+      const defaultShadow = typeof spec.shadow === 'boolean' ? spec.shadow : undefined;
 
       const allBounds = boundsOf(workspace.items.slice());
       const frameX = allBounds !== undefined ? Math.round(allBounds.x + allBounds.width + 5000) : 0;
@@ -2371,11 +2681,23 @@ export function installDirector(rootStore: RootStore): void {
       const measured = spec.lines.map((line, idx) => {
         const fontSize = Math.round(numberOf(line.size ?? (idx === 0 ? 78 : 40), 'size', 12, 300));
         const text = String(line.text);
-        const width = Math.max(20, workspaceStore.measureText(text, fontSize));
+        const fontFamily =
+          typeof line.font === 'string' && line.font.trim().length > 0
+            ? line.font.trim()
+            : defaultFont;
+        const fontWeight =
+          line.weight !== undefined
+            ? Math.round(numberOf(line.weight, 'line.weight', 100, 900))
+            : defaultWeight;
+        const shadow = typeof line.shadow === 'boolean' ? line.shadow : defaultShadow;
+        const width = Math.max(
+          20,
+          workspaceStore.measureText(text, fontSize, fontFamily, fontWeight),
+        );
         const height = Math.ceil(fontSize * 1.28);
         const color =
           typeof line.color === 'string' && line.color.length > 0 ? line.color : '#f5e8ec';
-        return { text, fontSize, width, height, color };
+        return { text, fontSize, fontFamily, fontWeight, shadow, width, height, color };
       });
       const lineGap = Math.round(frameW * 0.028);
       const totalH =
@@ -2383,7 +2705,7 @@ export function installDirector(rootStore: RootStore): void {
       const centerX = frameX + frameW / 2;
       let yCursor = frameY + (frameH - totalH) / 2;
 
-      const group: LayerGroup = { id: generateId(), name: 'Title Card', isLocked: true };
+      const group: LayerGroup = { id: generateId(), name: cardTag ?? 'Title Card', isLocked: true };
       let nextZ = frontZ(workspace.items.slice());
       const newTextItems: WorkspaceItem[] = measured.map((l) => {
         const item: WorkspaceItem = {
@@ -2392,6 +2714,9 @@ export function installDirector(rootStore: RootStore): void {
           text: l.text,
           color: l.color,
           fontSize: l.fontSize,
+          ...(l.fontFamily !== undefined ? { fontFamily: l.fontFamily } : undefined),
+          ...(l.fontWeight !== undefined ? { fontWeight: l.fontWeight } : undefined),
+          ...(l.shadow !== undefined ? { shadow: l.shadow } : undefined),
           x: centerX - l.width / 2,
           y: yCursor,
           width: l.width,
@@ -2419,6 +2744,7 @@ export function installDirector(rootStore: RootStore): void {
         arrivalTime,
         stay,
         easing,
+        ...(cardTag !== undefined ? { tag: cardTag } : undefined),
       };
       const cardMotions: Motion[] = [
         {
@@ -2430,6 +2756,7 @@ export function installDirector(rootStore: RootStore): void {
           strength: 1,
           speed: 1.5,
           stagger,
+          ...(cardTag !== undefined ? { tag: `${cardTag}-in` } : undefined),
         },
         {
           id: generateId(),
@@ -2440,6 +2767,7 @@ export function installDirector(rootStore: RootStore): void {
           strength: 1,
           speed: 2.2,
           stagger: 0,
+          ...(cardTag !== undefined ? { tag: `${cardTag}-out` } : undefined),
         },
       ];
 
@@ -2452,26 +2780,75 @@ export function installDirector(rootStore: RootStore): void {
 
       return {
         shot: baseCamera.length + 1,
+        ...(cardTag !== undefined ? { tag: cardTag } : {}),
         start,
         length,
         lines: ids.length,
       };
     },
 
-    /** Runs a list of renderer commands sequentially in one IPC round-trip */
+    /**
+     * Runs a list of renderer commands sequentially in one IPC round-trip.
+     * Snapshots touched workspaces before running and rolls back automatically if any step fails,
+     * so a failed batch never leaves a half-built timeline behind.
+     */
     batch: async (rawSteps: unknown) => {
       const steps = parseBatchSteps(rawSteps);
+      const snapshots = new Map<
+        ClientWorkspace,
+        {
+          items: WorkspaceItem[];
+          layerGroups: LayerGroup[];
+          video: VideoProject | undefined;
+        }
+      >();
+      const snapshotWorkspace = (maybeId: unknown) => {
+        if (typeof maybeId !== 'string') {
+          return;
+        }
+        const ws = workspaceStore.workspaceList.find((w) => w.id === maybeId);
+        if (ws !== undefined && !snapshots.has(ws)) {
+          snapshots.set(ws, {
+            items: ws.items.slice(),
+            layerGroups: ws.groupsInUse.slice(),
+            video:
+              ws.video !== undefined
+                ? {
+                    ...ws.video,
+                    camera: ws.video.camera.slice(),
+                    layouts: ws.video.layouts.slice(),
+                    motions: ws.video.motions.slice(),
+                    sounds: ws.video.sounds?.slice(),
+                  }
+                : undefined,
+          });
+        }
+      };
       const results: unknown[] = [];
       for (let i = 0; i < steps.length; i++) {
         const { method, args } = steps[i];
         if (!Object.prototype.hasOwnProperty.call(commands, method)) {
           throw new Error(`Step ${i + 1} (${method}): No such command: ${method}`);
         }
+        snapshotWorkspace(args[0]);
         try {
           results.push(await commands[method](...args));
         } catch (e) {
+          // Roll back all workspaces mutated in this batch
+          for (const [ws, snap] of snapshots) {
+            if (snap.video !== undefined) {
+              ws.applySceneAndCamera(
+                snap.items,
+                snap.layerGroups,
+                snap.video.camera,
+                snap.video.motions,
+                snap.video.backdrop ?? null,
+              );
+              ws.setVideoEnd(snap.video.end);
+            }
+          }
           const msg = e instanceof Error ? e.message : String(e);
-          throw new Error(`Step ${i + 1} (${method}): ${msg}`);
+          throw new Error(`Step ${i + 1} (${method}) failed (rolled back): ${msg}`);
         }
       }
       return results;

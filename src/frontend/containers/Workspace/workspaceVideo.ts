@@ -291,7 +291,7 @@ export async function saveVideo(
   workspaceItems: readonly WorkspaceItem[],
   sources: ReadonlyMap<string, WorkspaceImageSource>,
   themeOf: HTMLElement,
-  options: { name: string; folder: string; size?: VideoSize },
+  options: { name: string; folder: string; size?: VideoSize; range?: { from: number; to: number } },
   saving: VideoSaving,
 ): Promise<string | undefined> {
   const size = options.size ?? 'full';
@@ -318,16 +318,31 @@ export async function saveVideo(
         : undefined,
       fastStart: 'in-memory',
     });
-    const count = frameCount(video);
+    const totalFrames = frameCount(video);
+    const startFrame =
+      options.range !== undefined
+        ? Math.max(0, Math.min(totalFrames - 1, Math.floor(options.range.from * video.fps)))
+        : 0;
+    const endFrame =
+      options.range !== undefined
+        ? Math.max(startFrame + 1, Math.min(totalFrames, Math.ceil(options.range.to * video.fps)))
+        : totalFrames;
+    const count = endFrame - startFrame;
+    const startOffset = startFrame / video.fps;
     // Encode audio up front into a small buffer (~1.4 MB/min) so we can interleave audio and video
     // chunks chronologically in `mdat`. Writing all video first and all audio at the end forces
     // mobile players (iOS/Android) to seek tens of megabytes to sync t=0, stalling on frame 0.
     const audioQueue: Array<{ chunk: EncodedAudioChunk; meta?: EncodedAudioChunkMetadata }> = [];
     if (hasAudio(video) && !saving.isCancelled()) {
       saving.onProgress(0.26, 'Mixing the audio');
-      await encodeAudio(video, count / video.fps, (chunk, meta) => {
-        audioQueue.push({ chunk, meta });
-      });
+      await encodeAudio(
+        video,
+        count / video.fps,
+        (chunk, meta) => {
+          audioQueue.push({ chunk, meta });
+        },
+        startOffset,
+      );
     }
     if (saving.isCancelled()) {
       return undefined;
@@ -366,7 +381,7 @@ export async function saveVideo(
       const microseconds = 1_000_000 / video.fps;
       const beats = videoBeats(video);
       for (let i = 0; i < count && !saving.isCancelled() && failure === undefined; i++) {
-        drawFrame(paint, output, video, items, images, i / video.fps, beats);
+        drawFrame(paint, output, video, items, images, (startFrame + i) / video.fps, beats);
         const frame = new VideoFrame(canvas, {
           timestamp: Math.round(i * microseconds),
           duration: Math.round(microseconds),
@@ -406,13 +421,14 @@ export async function saveVideo(
   }
 }
 
-/** The audio mixed to the video's length and encoded as AAC, its pieces handed to `output` */
+/** The audio mixed to the video's length (optionally sliced from `offsetSeconds`) and encoded as AAC */
 async function encodeAudio(
   video: VideoProject,
   length: number,
   output: EncodedAudioChunkOutputCallback,
+  offsetSeconds = 0,
 ): Promise<void> {
-  const mixed = await mixAudio(video, length);
+  const mixed = await mixAudio(video, offsetSeconds + length);
   // As for the picture: the encoder's own error, not the ones of the calls after it
   let failure: Error | undefined;
   const encoder = new AudioEncoder({ output, error: (e) => (failure ??= e) });
@@ -425,10 +441,15 @@ async function encodeAudio(
     });
     const left = mixed.getChannelData(0);
     const right = mixed.getChannelData(1);
+    const startSample = Math.min(
+      mixed.length,
+      Math.max(0, Math.round(offsetSeconds * MUSIC_SAMPLE_RATE)),
+    );
+    const endSample = Math.min(mixed.length, startSample + Math.round(length * MUSIC_SAMPLE_RATE));
     // In pieces of 1024 samples, each channel after the other ('planar')
     const piece = 1024;
-    for (let from = 0; from < mixed.length && failure === undefined; from += piece) {
-      const frames = Math.min(piece, mixed.length - from);
+    for (let from = startSample; from < endSample && failure === undefined; from += piece) {
+      const frames = Math.min(piece, endSample - from);
       const data = new Float32Array(frames * 2);
       data.set(left.subarray(from, from + frames), 0);
       data.set(right.subarray(from, from + frames), frames);
@@ -437,7 +458,7 @@ async function encodeAudio(
         sampleRate: MUSIC_SAMPLE_RATE,
         numberOfFrames: frames,
         numberOfChannels: 2,
-        timestamp: Math.round((from / MUSIC_SAMPLE_RATE) * 1_000_000),
+        timestamp: Math.round(((from - startSample) / MUSIC_SAMPLE_RATE) * 1_000_000),
         data,
       });
       encoder.encode(audio);
@@ -465,7 +486,7 @@ export async function saveVideoWithProgress(
   items: readonly WorkspaceItem[],
   sources: ReadonlyMap<string, WorkspaceImageSource>,
   themeOf: HTMLElement,
-  options: { name: string; folder: string; size?: VideoSize },
+  options: { name: string; folder: string; size?: VideoSize; range?: { from: number; to: number } },
 ): Promise<VideoSaveResult> {
   let isCancelled = false;
   const key = 'workspace-video';

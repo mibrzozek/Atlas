@@ -6,11 +6,14 @@ import {
   isMiddleIn,
   isTextCutOff,
   motionChanges,
+  motionSpanInfo,
   numbered,
   numberOf,
   parseBatchSteps,
   pixelDiff,
   Places,
+  requireObject,
+  resolveBlock,
   resolveShotLock,
   seamPairs,
   ShotFacts,
@@ -305,6 +308,30 @@ describe('the Director edits', () => {
     );
     expect(wideCoord.x).toBeCloseTo(5_000_000);
     expect(wideCoord.width).toBeCloseTo(900_000);
+  });
+
+  it('validates plain objects, resolves blocks by tag or number, and warns on stagger overflow', () => {
+    expect(requireObject({ stagger: 0 }, 'changes')).toEqual({ stagger: 0 });
+    expect(() => requireObject('{stagger:0}', 'changes')).toThrow('JSON object');
+    expect(() => requireObject([1, 2], 'changes')).toThrow('JSON object');
+    expect(() => requireObject(null, 'changes')).toThrow('JSON object');
+
+    const blocks = [{ id: 's1', tag: 'intro' }, { id: 's2' }, { id: 's3', tag: 'outro' }];
+    expect(resolveBlock(blocks, 2, 'shot').id).toBe('s2');
+    expect(resolveBlock(blocks, 'intro', 'shot').id).toBe('s1');
+    expect(resolveBlock(blocks, 'outro', 'shot').id).toBe('s3');
+    expect(() => resolveBlock(blocks, 'missing', 'shot')).toThrow('No shot with tag "missing"');
+
+    expect(shotSettings({ tag: '  outro  ' })).toEqual({ tag: 'outro' });
+    expect(motionChanges({ tag: 'grid-entrance', stagger: 0 }, places)).toEqual({
+      tag: 'grid-entrance',
+      stagger: 0,
+    });
+
+    expect(motionSpanInfo(66, 0.35, 0)).toEqual({ effectiveSpan: 0.35 });
+    const overflow = motionSpanInfo(66, 0.35, 0.08);
+    expect(overflow.effectiveSpan).toBeCloseTo(5.55, 2);
+    expect(overflow.warning).toContain('exceeding length');
   });
 });
 

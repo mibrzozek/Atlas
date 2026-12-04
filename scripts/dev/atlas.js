@@ -2,12 +2,14 @@
 // soon as it has it, and every wait has an end. See CLAUDE.md and docs/director-plan.md.
 //
 //   node scripts/dev/atlas.js [--to hidden] [--out picture.jpg] [--stdin | --file payload.json] <command> [arguments...]
+//   node scripts/dev/atlas.js help [command]    list all commands or inspect one command's usage (works offline)
 //
 // Arguments are read as JSON when they are JSON (numbers, {"tag": "..."}), else as text.
-// Passing --stdin or --file <path> appends a parsed JSON payload as the final argument (avoids shell quoting).
+// Passing --stdin or --file <path> appends a parsed JSON payload as the final argument (avoids PowerShell quoting).
 // Commands:
+//   help [command]                            print command reference (filtered to `command` if given)
 //   batch <steps JSON | --stdin | --file>     run many renderer commands sequentially in one IPC call
-//                                             each step is [method, ...args] or {"method": "...", "args": [...]}
+//                                             (atomic rollback on error); each step is [method, ...args] or {"method","args"}
 //   start                                     the user's Atlas, if it is not running: started by Windows
 //                                             (not by this command, so it lives on whatever happens to
 //                                             the shell), answered once it is ready
@@ -33,7 +35,8 @@
 //   group <workspace id> <name> [photos...] [{"lock": true}]   group named photos into a labelled layer group
 //   ungroup <workspace id> <name>             ungroup a named layer group (keeps its layers)
 //   copy <workspace id> [photos...]           duplicate named photos (safe inside locked groups); returns new photo numbers
-//   photosInfo <workspace id>                 metadata per photo layer: n, fileId, name, aspect, bounds, group, isCopy
+//   photosInfo <workspace id> [{"month": 5, "orientation": "landscape"|"portrait"|"square", "group": "...", "originalsOnly": true}]
+//                                             metadata per photo layer: n, fileId, name, dateCreated, aspect, bounds, group, isCopy
 //   deleteItems <workspace id> [photos...]    remove named photo layers from the workspace (never touches files on disk)
 //   deleteWorkspace <workspace id>            delete a workspace (never touches files on disk)
 //   path <workspace id> <seed> [gap] [{"turns": "loop"}]   its photos along a path to pan over: short rows
@@ -56,39 +59,45 @@
 //   end <workspace id> [seconds]             where the video ends; none: the end of its camera
 //   waves <workspace id> [strength]          a wave through the photos on every swell of its song
 //   edit <workspace id> cuts|flow|mixed <seed>
-//   save <workspace id> phone|phone-full|full   phone: 720p <= 26 MB into demo/ (Claude app);
-//                                             phone-full: uncapped 1080p reel onto Desktop (for self-upload);
-//                                             full: uncapped video size into demo/
+//   beats <workspace id>                      detected BPM, beatLength, barLength, beats[], bars[], and swells[] in video time
+//   fonts                                     curated list of installed display/sans/serif/mono fonts renderable on this machine
+//   addCard <workspace id> <spec JSON>        centered kinetic typography card ({ lines, length, font?, weight?, shadow?, tag?, ... })
+//   save <workspace id> phone|phone-full|full [{"normalize": true|false}]
+//                                             phone: 720p <= 26 MB into demo/; phone-full: 1080p onto Desktop (auto-normalized
+//                                             with FFmpeg to H.264 High 4.1 + faststart when available); full: uncapped into demo/
+//   clip <workspace id> <from> <to> [phone|phone-full|full]
+//                                             fast range-limited preview MP4 into demo/ for checking one transition in motion
 //   picture <workspace id> [times...] [{"width": 540}] --out <file.jpg>   frames side by side, each this wide
 //   cuts <workspace id> [{"width": 360, "from": 1}] --out <file.jpg>      the first frame, then per cut the last
 //                                             moment of a shot and the arrival of the next, then the last
 //                                             frame; 32 moments a sheet, from: the shot to start at
-//   contact <workspace id> [{"width": 360, "from": 1, "grid": true}] --out <file.jpg>   each file alone, whole,
-//                                             numbered as timeline numbers its first photo; grid: true draws 0.1-step
-//                                             coordinate lines for reading portal/subject [x, y] directly
+//   contact <workspace id> [{"width": 360, "from": 1, "grid": true, "photos": [...], "month": 5, "orientation": "portrait"}] --out <file.jpg>
+//                                             each file alone, whole, numbered as timeline numbers its first photo
 //   verifySeams <workspace id> [{"loop": true, "width": 240}] [--out <seams.jpg>]   pixel RMSE across every cut
 //                                             and (with loop: true) end|start; writes comparison sheet when --out given
 //   soundPicture <workspace id> [from] [to] --out <file.png>   its song, beats, swells, sound effects and motions in time
 //   state <workspace id>
 //
-// Editing a video (numbers from 1, as `timeline` lists them; each command one change to undo):
-//   timeline <workspace id>                   every shot, layout and motion, numbered, and what it does
+// Editing a video (numbers from 1 OR semantic `tag`, as `timeline` lists them; each command one change to undo):
+//   timeline <workspace id> [{"summary": true, "kind": "fade-in", "at": 4.9, "tag": "..."}]
+//                                             every shot, layout and motion, numbered; summary: true omits huge photo arrays
 //   photos <workspace id> [time] --out <file.jpg>   everything, each photo's number on it, the shot outlined,
 //                                             a ring at each photo's subject
 //   subject <workspace id> <photo> [x y]      where a photo's subject is (0 to 1 across and down, of the whole
 //                                             photo); no x and y: taken away. Framing a photo then aims at it
-//   setShot <workspace id> <shot> {...}       {"photo": 12} fills it with photo 12 ("room": 0.1 shows all
+//   setShot <workspace id> <shot|tag> {...}   {"photo": 12} fills it with photo 12 ("room": 0.1 shows all
 //                                             of it), or {"photos": [3, 4]}, {"title": true}, {"all": true},
 //                                             {"frame": [x, y, w, h]}; then "zoom": 1.5, "move": [0.1, 0];
 //                                             and "length", "arrival", "arrivalTime", "stay", "easing",
-//                                             "lock": true | false | <photo>.
+//                                             "lock": true | false | <photo>, "tag": "outro".
 //                                             A pan over all of a photo: {"photo": 12, "align": "start"},
 //                                             then a shot {"photo": 12, "align": "end", "arrival": "scroll"}
 //   addShot <workspace id> <after shot, 0: first> [{...}]   the same changes
-//   addMotion <workspace id> <kind> <[photos]|all> <start> [{"length", "strength", "speed", "stagger"}]
-//   setMotion <workspace id> <motion> {"kind", "photos", "start", "length", "strength", "speed", "stagger"}
+//   addMotion <workspace id> <kind> <[photos]|all> <start> [{"length", "strength", "speed", "stagger", "tag"}]
+//                                             returns effectiveSpan and warns if stagger × count exceeds length
+//   setMotion <workspace id> <motion|tag> {"kind", "photos", "start", "length", "strength", "speed", "stagger", "tag"}
 //   setLayout <workspace id> <layout> {"length", "transition", "easing"}
-//   remove <workspace id> shot|layout|motion|sound <numbers...>    motions also by kind: remove <id> motion pulse
+//   remove <workspace id> shot|layout|motion|sound <numbers|tags...>   motions also by kind: remove <id> motion pulse
 //   move <workspace id> shot|layout <number> <to>
 //   setMusic <workspace id> {"start", "trim", "volume"}   trim: where in the song the video starts
 //   setSound <workspace id> <sound> {"at", "volume"}      a sound effect's start and volume; its new number
@@ -129,10 +138,64 @@ if (fromFile !== undefined && fromStdin) {
   process.exit(1);
 }
 const [method, ...rest] = argv;
+
+/** Prints the header command reference (optionally filtered to one command) and exits */
+function printHelp(topic) {
+  const source = fs.readFileSync(__filename, 'utf8').split(/\r?\n/);
+  const commentLines = [];
+  for (const line of source) {
+    if (!line.startsWith('//')) {
+      break;
+    }
+    commentLines.push(line.replace(/^\/\/ ?/, ''));
+  }
+  if (!topic) {
+    console.log(commentLines.join('\n'));
+    return;
+  }
+  const needle = String(topic).toLowerCase();
+  const matched = [];
+  let capturing = false;
+  for (const line of commentLines) {
+    const isCommandLine = /^  [a-zA-Z]/.test(line);
+    if (isCommandLine) {
+      capturing = line.toLowerCase().includes(needle);
+    } else if (!/^    /.test(line)) {
+      capturing = false;
+    }
+    if (capturing) {
+      matched.push(line);
+    }
+  }
+  if (matched.length === 0) {
+    console.log(`No help entry matching "${topic}". Run: node scripts/dev/atlas.js help`);
+  } else {
+    console.log(matched.join('\n'));
+  }
+}
+
+if (!method || method === 'help' || method === '--help' || method === '-h') {
+  printHelp(method === 'help' ? rest[0] : undefined);
+  process.exit(0);
+}
+
+const looksLikeBrokenJson = (text) => {
+  const t = text.trim();
+  return (t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']') && t.includes(':'));
+};
+
 const args = rest.map((arg) => {
   try {
     return JSON.parse(arg);
   } catch {
+    if (looksLikeBrokenJson(arg)) {
+      console.error(
+        `Malformed JSON argument: ${arg}\n` +
+          `Tip (PowerShell): pass JSON via --stdin or --file instead of inline quotes, e.g.:\n` +
+          `  '{"stagger":0}' | node scripts/dev/atlas.js --stdin ${method} <args...>`,
+      );
+      process.exit(1);
+    }
     return arg;
   }
 });

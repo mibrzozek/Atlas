@@ -41,6 +41,8 @@ export interface ShotChanges {
   easing?: string;
   /** Lock this shot to a layer: true (target photo or majority layer), a photo number, or false (unlock) */
   lock?: boolean | number;
+  /** Optional semantic tag (e.g. "outro", "intro-1") for stable Director targeting */
+  tag?: string;
 }
 
 export interface MotionChanges {
@@ -56,6 +58,8 @@ export interface MotionChanges {
   focus?: number;
   /** Optional previous hero photo number for chained `spotlight` sweeps */
   from?: number;
+  /** Optional semantic tag (e.g. "grid-entrance") for stable Director targeting */
+  tag?: string;
 }
 
 /** Where the photos and the texts are at a moment of the video, by id; the photos in their numbers' order */
@@ -76,12 +80,54 @@ export function numberOf(value: unknown, name: string, min: number, max: number)
   return n;
 }
 
+/** Ensures an options/changes argument is a plain object (catches unquoted shell JSON strings early) */
+export function requireObject<T extends object>(value: unknown, name: string): T {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(
+      `${name} must be a JSON object (got ${Array.isArray(value) ? 'array' : typeof value}). ` +
+        'In PowerShell, use --stdin or --file to pass JSON safely.',
+    );
+  }
+  return value as T;
+}
+
 /** The thing numbered `n` (from 1) of a list */
 export function numbered<T>(list: readonly T[], n: unknown, name: string): T {
   if (list.length === 0) {
     throw new Error(`It has no ${name}s`);
   }
   return list[numberOf(n, `The ${name}`, 1, list.length) - 1];
+}
+
+/** Resolves a block by 1-based number OR by its semantic `tag` string */
+export function resolveBlock<T extends { tag?: string }>(
+  list: readonly T[],
+  ref: unknown,
+  name: string,
+): T {
+  if (typeof ref === 'string' && ref.length > 0 && !/^\d+$/.test(ref)) {
+    const found = list.find((item) => item.tag === ref);
+    if (found === undefined) {
+      throw new Error(`No ${name} with tag "${ref}"`);
+    }
+    return found;
+  }
+  return numbered(list, ref, name);
+}
+
+/** Computes the total time span of a staggered motion and warns when stagger overflows `length` */
+export function motionSpanInfo(
+  targetsCount: number,
+  length: number,
+  stagger: number,
+): { effectiveSpan: number; warning?: string } {
+  const staggerSpan = Math.max(0, targetsCount - 1) * stagger;
+  const effectiveSpan = Math.round((length + staggerSpan) * 100) / 100;
+  const warning =
+    targetsCount > 1 && stagger > 0 && staggerSpan > length
+      ? `stagger (${stagger}s) × ${targetsCount} items spans ${effectiveSpan}s, exceeding length (${length}s); pass stagger: 0 for simultaneous entrance`
+      : undefined;
+  return warning !== undefined ? { effectiveSpan, warning } : { effectiveSpan };
 }
 
 /** The ids of photos by their numbers, or all of them */
@@ -97,7 +143,8 @@ export function photoIds(places: Places, numbers: unknown): string[] {
 
 /** The settings of a shot that are not where it is, checked */
 export function shotSettings(changes: ShotChanges) {
-  const { arrival, stay, easing, arrivalTime } = changes;
+  requireObject(changes, 'changes');
+  const { arrival, stay, easing, arrivalTime, tag } = changes;
   if (arrival !== undefined && !ARRIVALS.some((a) => a.arrival === arrival)) {
     throw new Error(`arrival is ${ARRIVALS.map((a) => a.arrival).join(', ')}`);
   }
@@ -107,12 +154,16 @@ export function shotSettings(changes: ShotChanges) {
   if (easing !== undefined && !EASINGS.some((e) => e.easing === easing)) {
     throw new Error(`easing is ${EASINGS.map((e) => e.easing).join(', ')}`);
   }
+  if (tag !== undefined && typeof tag !== 'string') {
+    throw new Error('tag must be a string');
+  }
   return withoutUndefined({
     arrival: arrival as (typeof ARRIVALS)[number]['arrival'] | undefined,
     stay: stay as (typeof STAYS)[number]['stay'] | undefined,
     easing: easing as (typeof EASINGS)[number]['easing'] | undefined,
     arrivalTime:
       arrivalTime !== undefined ? numberOf(arrivalTime, 'arrivalTime', 0, 10) : undefined,
+    tag: tag !== undefined ? tag.trim() : undefined,
   });
 }
 
@@ -213,12 +264,21 @@ export function shotFrame(frame: Rect, aspect: number, changes: ShotChanges, pla
 
 /** The changes of a motion, checked; its photos as ids */
 export function motionChanges(changes: MotionChanges, places: Places): Partial<Omit<Motion, 'id'>> {
+  requireObject(changes, 'changes');
   const { kind } = changes;
   if (kind !== undefined && !isMotionKind(kind)) {
     throw new Error(`No such motion: ${kind}`);
   }
   const optional = (value: unknown, name: string, min: number, max: number) =>
     value !== undefined ? numberOf(value, name, min, max) : undefined;
+  const tag =
+    changes.tag !== undefined
+      ? typeof changes.tag === 'string'
+        ? changes.tag.trim()
+        : (() => {
+            throw new Error('tag must be a string');
+          })()
+      : undefined;
   return withoutUndefined({
     kind,
     targets: changes.photos !== undefined ? photoIds(places, changes.photos) : undefined,
@@ -230,6 +290,7 @@ export function motionChanges(changes: MotionChanges, places: Places): Partial<O
     focus:
       changes.focus !== undefined ? numbered(places.photos, changes.focus, 'photo') : undefined,
     from: changes.from !== undefined ? numbered(places.photos, changes.from, 'photo') : undefined,
+    tag,
   });
 }
 

@@ -91,6 +91,8 @@ export interface Motion {
   from?: string;
   /** Optional hold duration (seconds) after `spotlight` finishes zooming in, keeping hero uncropped & isolated */
   hold?: number;
+  /** Optional semantic tag (e.g. "grid-entrance") for stable Director targeting */
+  tag?: string;
 }
 
 /** Spatial bounds of an object needed by spatial motions like `spotlight` */
