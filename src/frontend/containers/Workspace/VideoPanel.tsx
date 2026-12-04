@@ -189,7 +189,9 @@ const VideoPanel = observer(
         <div ref={content} className="workspace-video-tab" role="tabpanel">
           {uiStore.videoPanelTab === 'video' && <FormatSettings workspace={workspace} />}
           {uiStore.videoPanelTab === 'block' && <BlockSettings workspace={workspace} />}
-          {uiStore.videoPanelTab === 'backdrop' && <BackdropSettings workspace={workspace} />}
+          {uiStore.videoPanelTab === 'backdrop' && (
+            <BackdropSettings workspace={workspace} player={player} />
+          )}
           {uiStore.videoPanelTab === 'export' && <ExportSettings workspace={workspace} />}
         </div>
         <Timeline workspace={workspace} player={player} isSnapping={isSnapping} />

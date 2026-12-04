@@ -16,6 +16,10 @@ export class VideoPlayer {
   @observable isLooping = false;
   /** Counts up every time playing starts over: what plays along (the music) starts over with it */
   @observable loops = 0;
+  /** Preview-only: hides workspace items so only the procedural backdrop is shown */
+  @observable hideForeground = false;
+  /** Preview-only: keeps the procedural backdrop animating continuously while the playhead is paused */
+  @observable animateBackdrop = false;
 
   constructor() {
     makeObservable(this);
@@ -55,6 +59,20 @@ export class VideoPlayer {
     this.isLooping = isLooping;
   }
 
+  @action.bound setHideForeground(hide: boolean): void {
+    this.hideForeground = hide;
+    if (hide) {
+      this.isShowing = true;
+    }
+  }
+
+  @action.bound setAnimateBackdrop(animate: boolean): void {
+    this.animateBackdrop = animate;
+    if (animate) {
+      this.isShowing = true;
+    }
+  }
+
   /** Time passed while playing; at the end it stops, or starts over when looping */
   @action.bound advance(seconds: number, length: number): void {
     const time = this.time + seconds;
@@ -74,6 +92,8 @@ export class VideoPlayer {
     this.isPlaying = false;
     this.isShowing = false;
     this.isFullscreen = false;
+    this.hideForeground = false;
+    this.animateBackdrop = false;
   }
 
   /** What the camera sees at the playhead over the whole window, or back to the workspace */

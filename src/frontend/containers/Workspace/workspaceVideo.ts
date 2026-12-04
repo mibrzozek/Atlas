@@ -187,13 +187,26 @@ export function drawFrame(
   images: VideoImages,
   time: number,
   beats: readonly number[] = videoBeats(video),
+  options?: { hideForeground?: boolean; backdropTime?: number; fullBloom?: boolean },
 ): void {
   const { context } = paint;
   context.globalAlpha = 1;
   context.setTransform(1, 0, 0, 1, 0, 0);
   paint.fill(video.background, { x: 0, y: 0, width: size.width, height: size.height });
   if (video.backdrop !== undefined) {
-    drawVideoBackdrop(context, size.width, size.height, video.backdrop, time, beats, video.motions);
+    drawVideoBackdrop(
+      context,
+      size.width,
+      size.height,
+      video.backdrop,
+      options?.backdropTime ?? time,
+      beats,
+      video.motions,
+      options?.fullBloom ? 1 : undefined,
+    );
+  }
+  if (options?.hideForeground) {
+    return;
   }
   const { frame, objects } = stateAt(video, items, time, beats);
   const scale = size.width / frame.width;

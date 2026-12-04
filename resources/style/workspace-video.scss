@@ -1129,6 +1129,21 @@
   }
 }
 
+.workspace-backdrop-toggle {
+  cursor: pointer;
+
+  input[type='checkbox'] {
+    margin: 0;
+    accent-color: var(--accent-color);
+    cursor: pointer;
+  }
+
+  > span {
+    color: var(--text-color-strong) !important;
+    font-weight: 500 !important;
+  }
+}
+
 .workspace-backdrop-sliders {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));

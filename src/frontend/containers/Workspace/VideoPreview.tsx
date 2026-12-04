@@ -119,20 +119,36 @@ const VideoPreview = observer(
       // Before the first frame, which paints over it
       images.warmUpIn(context);
       const paint = new WorkspacePainter(context, element);
+      let backdropOffset = 0;
       const draw = () => {
         const shown = workspace.video;
         if (shown !== undefined) {
           const items = drawingOrder(workspace.items.slice());
-          drawFrame(paint, element, shown, items, images, player.time, videoBeats(shown));
+          const hideFg = player.hideForeground;
+          const freeRun = player.animateBackdrop && !player.isPlaying;
+          drawFrame(paint, element, shown, items, images, player.time, videoBeats(shown), {
+            hideForeground: hideFg,
+            backdropTime: freeRun ? player.time + backdropOffset : player.time,
+            fullBloom: hideFg,
+          });
         }
       };
       draw();
       const stopDrawing = reaction(
-        () => [player.time, workspace.video, workspace.items.slice()] as const,
+        () =>
+          [
+            player.time,
+            player.hideForeground,
+            player.animateBackdrop,
+            workspace.video,
+            workspace.items.slice(),
+          ] as const,
         draw,
       );
       let frame: number | undefined;
       let last: number | undefined;
+      let backdropFrame: number | undefined;
+      let backdropLast: number | undefined;
       // Kept by the reaction below: read in every frame, outside of any reaction
       let isWaitingForImages = false;
       const step = (now: number) => {
@@ -147,6 +163,39 @@ const VideoPreview = observer(
         last = now;
         frame = player.isPlaying ? requestAnimationFrame(step) : undefined;
       };
+      const stepBackdrop = (now: number) => {
+        if (!player.animateBackdrop || player.isPlaying || workspace.video === undefined) {
+          backdropFrame = undefined;
+          backdropLast = undefined;
+          return;
+        }
+        if (backdropLast !== undefined) {
+          backdropOffset += Math.min(0.1, (now - backdropLast) / 1000);
+        }
+        backdropLast = now;
+        draw();
+        backdropFrame = requestAnimationFrame(stepBackdrop);
+      };
+      const stopBackdropLoop = reaction(
+        () => [player.animateBackdrop, player.isPlaying] as const,
+        ([animate, isPlaying]) => {
+          if (animate && !isPlaying) {
+            if (backdropFrame === undefined) {
+              backdropLast = undefined;
+              backdropFrame = requestAnimationFrame(stepBackdrop);
+            }
+          } else {
+            backdropOffset = 0;
+            backdropLast = undefined;
+            if (backdropFrame !== undefined) {
+              cancelAnimationFrame(backdropFrame);
+              backdropFrame = undefined;
+            }
+            draw();
+          }
+        },
+        { fireImmediately: true },
+      );
       // The audio along, from where it plays: stopped when it stops (or waits for images), from the
       // start again with a loop, and again from where it is when the video changes
       let stopAudio: (() => void) | undefined;
@@ -168,10 +217,14 @@ const VideoPreview = observer(
       );
       return () => {
         stopDrawing();
+        stopBackdropLoop();
         stopPlaying();
         stopAudio?.();
         if (frame !== undefined) {
           cancelAnimationFrame(frame);
+        }
+        if (backdropFrame !== undefined) {
+          cancelAnimationFrame(backdropFrame);
         }
       };
     }, [images, size, workspace, player, isPreparing]);
