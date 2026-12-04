@@ -19,6 +19,7 @@ export type MotionKind =
   | 'shake'
   | 'spin'
   | 'hide'
+  | 'spotlight'
   | 'pop-out'
   | 'fly-out'
   | 'fade-out';
@@ -53,6 +54,12 @@ export const MOTION_KINDS: readonly {
   { kind: 'shake', name: 'Shake', group: 'during', detail: 'Trembles' },
   { kind: 'spin', name: 'Spin', group: 'during', detail: 'Turns round' },
   { kind: 'hide', name: 'Hide', group: 'during', detail: 'Out of sight for a while' },
+  {
+    kind: 'spotlight',
+    name: 'Spotlight grid',
+    group: 'during',
+    detail: 'A glowing focus sweeps across the grid, swells one hero tile, and fades the rest away',
+  },
   { kind: 'pop-out', name: 'Pop out', group: 'exit', detail: 'Shrinks away' },
   { kind: 'fly-out', name: 'Fly out', group: 'exit', detail: 'Flies off upwards' },
   { kind: 'fade-out', name: 'Fade out', group: 'exit', detail: 'Disappears softly' },
@@ -78,6 +85,16 @@ export interface Motion {
   speed: number;
   /** How much later each next object begins, in seconds */
   stagger: number;
+  /** Optional hero object id for spatial motions like `spotlight` (defaults to last target) */
+  focus?: string;
+}
+
+/** Spatial bounds of an object needed by spatial motions like `spotlight` */
+export interface MotionBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** What motions do to an object: moved by a part of its size, scaled and turned around its middle, faded */
@@ -146,18 +163,29 @@ export function wavesAt(
 
 /**
  * What all the motions of an object do to it at a time, combined: moves added, scales and opacities
- * multiplied. `beats` are the beats of the music, in seconds of the video.
+ * multiplied. `beats` are the beats of the music, in seconds of the video. `poses` supplies spatial
+ * positions for grid-aware motions like `spotlight`.
  */
 export function motionAt(
   motions: readonly Motion[],
   id: string,
   time: number,
   beats: readonly number[] = [],
+  poses?: ReadonlyMap<string, MotionBox>,
 ): MotionTransform {
   const result = { ...STILL };
   for (const motion of motions) {
     const place = motion.targets.indexOf(id);
     if (place === -1) {
+      continue;
+    }
+    if (motion.kind === 'spotlight') {
+      const one = spotlightAt(motion, id, time - motion.start, poses);
+      result.dx += one.dx;
+      result.dy += one.dy;
+      result.scale *= one.scale;
+      result.rotation += one.rotation;
+      result.opacity *= one.opacity;
       continue;
     }
     const start = motion.start + place * motion.stagger;
@@ -171,6 +199,131 @@ export function motionAt(
   }
   return result;
 }
+
+/**
+ * Spatial "Spotify Wrapped" spotlight wave across a grid of tiles:
+ *  1. Sweep (0..0.56): a circular magnification + brightness halo glides across the grid toward `focus`.
+ *  2. Lock & Swell (0.56..0.80): `focus` balloons large (~2.15x) while immediate neighbors part gently.
+ *  3. Solo Isolation (0.80..1.0): non-focus tiles fade cleanly to 0 while `focus` settles into the camera zoom.
+ */
+function spotlightAt(
+  motion: Motion,
+  id: string,
+  into: number,
+  poses?: ReadonlyMap<string, MotionBox>,
+): MotionTransform {
+  const { length, strength, targets } = motion;
+  if (into < 0 || into > length || length <= 0 || poses === undefined) {
+    return STILL;
+  }
+  const focusId = motion.focus ?? targets[targets.length - 1];
+  const heroBox = poses.get(focusId);
+  const myBox = poses.get(id);
+  if (heroBox === undefined || myBox === undefined) {
+    return STILL;
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const tid of targets) {
+    const b = poses.get(tid);
+    if (b === undefined) {
+      continue;
+    }
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    if (cx < minX) {
+      minX = cx;
+    }
+    if (cx > maxX) {
+      maxX = cx;
+    }
+    if (cy < minY) {
+      minY = cy;
+    }
+    if (cy > maxY) {
+      maxY = cy;
+    }
+  }
+  const gridW = Math.max(1, maxX - minX);
+  const gridH = Math.max(1, maxY - minY);
+  const hx = heroBox.x + heroBox.width / 2;
+  const hy = heroBox.y + heroBox.height / 2;
+  const cx = myBox.x + myBox.width / 2;
+  const cy = myBox.y + myBox.height / 2;
+  const pitch = Math.max(heroBox.width, heroBox.height) * 1.35;
+  const radius = pitch * 1.65;
+
+  const u = Math.min(1, Math.max(0, into / length));
+  const isHero = id === focusId;
+
+  // Phase 1: Sweep (0 .. 0.56)
+  if (u <= 0.56) {
+    const s = smoothstep(u / 0.56);
+    const p0x = minX + 0.52 * gridW;
+    const p0y = minY + 0.84 * gridH;
+    const p1x = minX + 0.24 * gridW;
+    const p1y = minY + 0.42 * gridH;
+    const inv = 1 - s;
+    const px = inv * inv * p0x + 2 * inv * s * p1x + s * s * hx;
+    const py = inv * inv * p0y + 2 * inv * s * p1y + s * s * hy;
+
+    const dist = Math.hypot(cx - px, cy - py);
+    const g = Math.exp(-((dist / radius) ** 2));
+    const scale = lerp(0.62, 1 + 0.35 * strength, g);
+    const opacity = lerp(0.12, 1, Math.pow(g, 0.85));
+    const rep = dist > 1e-3 ? 0.14 * strength * g * Math.min(1, dist / pitch) : 0;
+    return {
+      ...STILL,
+      dx: dist > 1e-3 ? (rep * (cx - px)) / dist : 0,
+      dy: dist > 1e-3 ? (rep * (cy - py)) / dist : 0,
+      scale,
+      opacity,
+    };
+  }
+
+  const dist = Math.hypot(cx - hx, cy - hy);
+  const g = Math.exp(-((dist / radius) ** 2));
+  const dirX = dist > 1e-3 ? (cx - hx) / dist : 0;
+  const dirY = dist > 1e-3 ? (cy - hy) / dist : 0;
+  const haloScale = lerp(0.62, 1 + 0.35 * strength, g);
+  const haloOpacity = lerp(0.12, 1, Math.pow(g, 0.85));
+  const swellPeak = 1 + 1.15 * strength;
+
+  // Phase 2: Lock-on & hero swell (0.56 .. 0.80)
+  if (u <= 0.8) {
+    const p = smoothstep((u - 0.56) / 0.24);
+    if (isHero) {
+      return { ...STILL, scale: lerp(1 + 0.35 * strength, swellPeak, cubicOut(p)), opacity: 1 };
+    }
+    const rep = lerp(0.14, 0.45, p) * strength * g * Math.min(1, dist / pitch);
+    return {
+      ...STILL,
+      dx: rep * dirX,
+      dy: rep * dirY,
+      scale: lerp(haloScale, 0.72 * g + 0.55 * (1 - g), p),
+      opacity: lerp(haloOpacity, lerp(0.08, 0.55, g), p),
+    };
+  }
+
+  // Phase 3: Solo isolation & settle into camera zoom (0.80 .. 1.0)
+  const q = cubicOut((u - 0.8) / 0.2);
+  if (isHero) {
+    return { ...STILL, scale: lerp(swellPeak, 1, q), opacity: 1 };
+  }
+  const rep = lerp(0.45, 0.65, q) * strength * g * Math.min(1, dist / pitch);
+  return {
+    ...STILL,
+    dx: rep * dirX,
+    dy: rep * dirY,
+    scale: lerp(0.72 * g + 0.55 * (1 - g), 0.45, q),
+    opacity: lerp(lerp(0.08, 0.55, g), 0, q),
+  };
+}
+
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
 /** One motion, `into` seconds after it began for this object, lasting `length` for it */
 function motionOf(

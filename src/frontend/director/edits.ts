@@ -52,6 +52,8 @@ export interface MotionChanges {
   strength?: number;
   speed?: number;
   stagger?: number;
+  /** Optional hero photo number for spatial motions like `spotlight` */
+  focus?: number;
 }
 
 /** Where the photos and the texts are at a moment of the video, by id; the photos in their numbers' order */
@@ -223,6 +225,8 @@ export function motionChanges(changes: MotionChanges, places: Places): Partial<O
     strength: optional(changes.strength, 'strength', 0, 3),
     speed: optional(changes.speed, 'speed', 0.1, 5),
     stagger: optional(changes.stagger, 'stagger', 0, 2),
+    focus:
+      changes.focus !== undefined ? numbered(places.photos, changes.focus, 'photo') : undefined,
   });
 }
 

@@ -498,7 +498,7 @@ export function stateAt(
   const objects = new Map<string, PosedObject>();
   // Motions in order: the place of each object among the targets of a motion staggers it
   for (const [id, pose] of poses) {
-    objects.set(id, { ...pose, ...motionAt(video.motions, id, time, beats) });
+    objects.set(id, { ...pose, ...motionAt(video.motions, id, time, beats, poses) });
     const object = objects.get(id)!;
     object.opacity *= pose.opacity;
   }
@@ -914,6 +914,9 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
         strength: isNumber(motion.strength) ? Math.min(2, Math.max(0, motion.strength)) : 1,
         speed: isNumber(motion.speed) ? Math.min(4, Math.max(0.1, motion.speed)) : 1,
         stagger: isNumber(motion.stagger) ? Math.min(2, Math.max(0, motion.stagger)) : 0,
+        ...(typeof motion.focus === 'string' && motion.focus.length > 0
+          ? { focus: motion.focus }
+          : undefined),
       });
     }
   }

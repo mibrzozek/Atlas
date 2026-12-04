@@ -880,13 +880,15 @@ export class ClientWorkspace {
   }
 
   /**
-   * Replaces workspace items, appends any new layer groups, and updates camera stops as ONE atomic
-   * undoable change (used by multi-cluster builders like Director's `zoomChain`).
+   * Replaces workspace items, appends any new layer groups, and updates camera stops (and optionally
+   * motions) as ONE atomic undoable change (used by multi-step Director builders like `zoomChain` and
+   * `spotlightGrid`).
    */
   @action.bound applySceneAndCamera(
     nextItems: WorkspaceItem[],
     newGroups: readonly LayerGroup[],
     camera: CameraStop[],
+    motions?: Motion[],
   ): void {
     const { video } = this;
     if (this.isLocked || video === undefined) {
@@ -902,7 +904,10 @@ export class ClientWorkspace {
       this.layerGroups.push(...newGroups);
     }
     this.items.replace(nextItems);
-    this.video = withEnd({ ...video, camera }, video.end);
+    this.video = withEnd(
+      { ...video, camera, ...(motions !== undefined ? { motions } : undefined) },
+      video.end,
+    );
     this.store.saveSoon(this);
   }
 

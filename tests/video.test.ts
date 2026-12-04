@@ -254,6 +254,66 @@ describe('blocks in a row', () => {
     ).toBe('visible');
   });
 
+  it('evaluates spotlight motion across sweep, hero swell, and solo isolation, and round-trips Motion.focus', () => {
+    const poses = new Map([
+      ['far', { x: 0, y: 0, width: 100, height: 100 }],
+      ['near', { x: 140, y: 280, width: 100, height: 100 }],
+      ['hero', { x: 280, y: 280, width: 100, height: 100 }],
+      ['low', { x: 280, y: 560, width: 100, height: 100 }],
+    ]);
+    const motion = {
+      id: 'm-spot',
+      kind: 'spotlight' as const,
+      targets: ['far', 'near', 'hero', 'low'],
+      focus: 'hero',
+      start: 0,
+      length: 3,
+      strength: 1,
+      speed: 1,
+      stagger: 0,
+    };
+    const items = [...poses].map(([id, rect], idx) => ({
+      id,
+      kind: 'image' as const,
+      fileId: id,
+      ...rect,
+      z: idx + 1,
+      imageAspect: 1,
+    }));
+    const video: VideoProject = {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      background: '#000',
+      frame: { x: 0, y: 0, width: 540, height: 960 },
+      camera: [],
+      layouts: [],
+      motions: [motion],
+    };
+
+    // Round-trip preserves `focus`
+    const roundTripped = videoFromRow(JSON.parse(JSON.stringify(video)));
+    expect(roundTripped?.motions[0].focus).toBe('hero');
+
+    // Early sweep (u=0.05): lower tile near sweep start is brighter than far corner
+    const early = stateAt(video, items, 0.15);
+    expect(early.objects.get('low')!.opacity).toBeGreaterThan(early.objects.get('far')!.opacity);
+    expect(early.objects.get('far')!.scale).toBeLessThan(0.8);
+
+    // Lock-on swell peak (u=0.80 -> t=2.4): hero balloons > 2x and stays full opacity; near neighbor repels left
+    const swell = stateAt(video, items, 2.4);
+    expect(swell.objects.get('hero')!.scale).toBeGreaterThan(2.0);
+    expect(swell.objects.get('hero')!.opacity).toBe(1);
+    expect(swell.objects.get('near')!.dx).toBeLessThan(0);
+
+    // Solo isolation end (u=1.0 -> t=3.0): hero settles cleanly to scale 1, opacity 1; non-hero tiles fade to 0
+    const isolated = stateAt(video, items, 3.0);
+    expect(isolated.objects.get('hero')!.scale).toBeCloseTo(1, 4);
+    expect(isolated.objects.get('hero')!.opacity).toBe(1);
+    expect(isolated.objects.get('near')!.opacity).toBeCloseTo(0, 4);
+    expect(isolated.objects.get('far')!.opacity).toBeCloseTo(0, 4);
+  });
+
   it('know the shot before one, where the camera comes from', () => {
     const video = {
       ...newVideo(view),

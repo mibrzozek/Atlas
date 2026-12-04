@@ -94,6 +94,11 @@ describe('the Director edits', () => {
       targets: ['c', 'a'],
       strength: 2,
     });
+    expect(motionChanges({ kind: 'spotlight', photos: 'all', focus: 2 }, places)).toEqual({
+      kind: 'spotlight',
+      targets: ['a', 'b', 'c'],
+      focus: 'b',
+    });
     expect(motionChanges({ photos: 'all' }, places)).toEqual({ targets: ['a', 'b', 'c'] });
     expect(shotSettings({ stay: 'drift' })).toEqual({ stay: 'drift' });
   });
