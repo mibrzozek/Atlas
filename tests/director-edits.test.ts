@@ -399,8 +399,9 @@ describe('the Director edits', () => {
 
     expect(motionSpanInfo(66, 0.35, 0)).toEqual({ effectiveSpan: 0.35 });
     const overflow = motionSpanInfo(66, 0.35, 0.08);
-    expect(overflow.effectiveSpan).toBeCloseTo(5.55, 2);
-    expect(overflow.warning).toContain('exceeding length');
+    expect(overflow.effectiveSpan).toBeCloseTo(5.2, 2);
+    expect(overflow.warning).toContain('begins 5.2 s in');
+    expect(motionSpanInfo(10, 2, 0.1)).toEqual({ effectiveSpan: 2 });
   });
 });
 

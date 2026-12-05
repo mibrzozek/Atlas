@@ -522,6 +522,35 @@ export function stateAt(
   return { frame: cameraAt(video, time), objects };
 }
 
+/** What is seen at any of these times, by id: drawn at least partly inside what the camera shows then */
+export function seenAt(
+  video: VideoProject,
+  items: readonly WorkspaceItem[],
+  times: readonly number[],
+): Set<string> {
+  const seen = new Set<string>();
+  const beats = videoBeats(video);
+  for (const time of times) {
+    const { frame, objects } = stateAt(video, items, time, beats);
+    objects.forEach(({ x, y, width, height, dx, dy, scale, opacity }, id) => {
+      // However it is turned
+      const reach = (Math.hypot(width, height) / 2) * scale;
+      const middleX = x + width * (0.5 + dx);
+      const middleY = y + height * (0.5 + dy);
+      if (
+        opacity > 0.001 &&
+        middleX + reach > frame.x &&
+        middleX - reach < frame.x + frame.width &&
+        middleY + reach > frame.y &&
+        middleY - reach < frame.y + frame.height
+      ) {
+        seen.add(id);
+      }
+    });
+  }
+  return seen;
+}
+
 /**
  * An image part of the way (0 to 1) from the part of its photo it shows to all of it, around the same middle:
  * it grows out of its frame to the sides the photo goes on to, its border around it

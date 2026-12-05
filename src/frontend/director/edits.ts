@@ -168,11 +168,12 @@ export function motionSpanInfo(
   length: number,
   stagger: number,
 ): { effectiveSpan: number; warning?: string } {
+  // All of them end with the motion: only one whose turn comes after that goes on past it
   const staggerSpan = Math.max(0, targetsCount - 1) * stagger;
-  const effectiveSpan = Math.round((length + staggerSpan) * 100) / 100;
+  const effectiveSpan = Math.round(Math.max(length, staggerSpan) * 100) / 100;
   const warning =
     targetsCount > 1 && stagger > 0 && staggerSpan > length
-      ? `stagger (${stagger}s) × ${targetsCount} items spans ${effectiveSpan}s, exceeding length (${length}s); pass stagger: 0 for simultaneous entrance`
+      ? `the last of ${targetsCount} begins ${effectiveSpan} s in, after the motion's length (${length} s): the late ones appear at once; make it longer, or the stagger smaller`
       : undefined;
   return warning !== undefined ? { effectiveSpan, warning } : { effectiveSpan };
 }

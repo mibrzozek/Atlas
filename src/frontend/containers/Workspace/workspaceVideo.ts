@@ -12,6 +12,7 @@ import {
   MUSIC_BITRATE,
   outputSize,
   Pose,
+  seenAt,
   stateAt,
   videoBeats,
   videoBitrate,
@@ -298,9 +299,23 @@ export async function saveVideo(
   const size = options.size ?? 'full';
   const output = outputSize(video, size);
   const items = drawingOrder(workspaceItems);
+  const totalFrames = frameCount(video);
+  const { range } = options;
+  const startFrame =
+    range !== undefined
+      ? Math.max(0, Math.min(totalFrames - 1, Math.floor(range.from * video.fps)))
+      : 0;
+  const endFrame =
+    range !== undefined
+      ? Math.max(startFrame + 1, Math.min(totalFrames, Math.ceil(range.to * video.fps)))
+      : totalFrames;
+  const count = endFrame - startFrame;
+  // Of a part of the video, only the photos seen in it
+  const times = Array.from({ length: count }, (_, i) => (startFrame + i) / video.fps);
+  const seen = range !== undefined ? seenAt(video, items, times) : undefined;
   const images = await VideoImages.prepare(
     video,
-    items,
+    seen !== undefined ? items.filter((item) => seen.has(item.id)) : items,
     sources,
     output.width,
     true,
@@ -319,16 +334,6 @@ export async function saveVideo(
         : undefined,
       fastStart: 'in-memory',
     });
-    const totalFrames = frameCount(video);
-    const startFrame =
-      options.range !== undefined
-        ? Math.max(0, Math.min(totalFrames - 1, Math.floor(options.range.from * video.fps)))
-        : 0;
-    const endFrame =
-      options.range !== undefined
-        ? Math.max(startFrame + 1, Math.min(totalFrames, Math.ceil(options.range.to * video.fps)))
-        : totalFrames;
-    const count = endFrame - startFrame;
     const startOffset = startFrame / video.fps;
     // Encode audio up front into a small buffer (~1.4 MB/min) so we can interleave audio and video
     // chunks chronologically in `mdat`. Writing all video first and all audio at the end forces

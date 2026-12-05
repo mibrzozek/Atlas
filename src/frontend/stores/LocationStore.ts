@@ -95,21 +95,21 @@ class LocationStore {
 
   // E.g. in preview window, it's not needed to watch the locations
   // Returns whether files have been added, changed or removed
-  @action async watchLocations(): Promise<boolean> {
+  // Only one of them is looked through with `only`
+  @action async watchLocations(only?: ClientLocation): Promise<boolean> {
     try {
-      return await this.scanLocations();
+      return await this.scanLocations(only);
     } finally {
       // Also when it failed: the progress bar must not keep running
       runInAction(() => (this.scanProgress = undefined));
     }
   }
 
-  private async scanLocations(): Promise<boolean> {
+  private async scanLocations(only?: ClientLocation): Promise<boolean> {
     const progressToastKey = 'progress';
     let foundNewFiles = false;
     let foundChangedFiles = false;
-    const len = runInAction(() => this.locationList.length);
-    const getLocation = action((index: number) => this.locationList[index]);
+    const locations = only !== undefined ? [only] : runInAction(() => this.locationList.slice());
 
     // Get all files in the DB, set up data structures for quick lookups
     // Doing it for all locations, so files moved to another Location on disk, it's properly re-assigned in Atlas too
@@ -129,10 +129,10 @@ class LocationStore {
 
     // For every location, find created/moved/deleted files, and update the database accordingly.
     // TODO: Do this in a web worker, not in the renderer thread!
-    for (let i = 0; i < len; i++) {
-      const location = getLocation(i);
+    for (let i = 0; i < locations.length; i++) {
+      const location = locations[i];
 
-      runInAction(() => (this.scanProgress = { done: i, total: len }));
+      runInAction(() => (this.scanProgress = { done: i, total: locations.length }));
 
       // TODO: Add a maximum timeout for init: sometimes it's hanging for me. Could also be some of the following steps though
       // added a retry toast for now, can't figure out the cause, and it's hard to reproduce

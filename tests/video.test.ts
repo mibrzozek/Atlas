@@ -25,6 +25,7 @@ import {
   posesOf,
   predictedLayerForShot,
   resizeVideo,
+  seenAt,
   rowsOf,
   shotBefore,
   snapTime,
@@ -832,6 +833,22 @@ describe('lock shot to layer', () => {
       expect(inside).toBeCloseTo((1.5 * crop!.width) / crop!.height, 5);
     }
     expect(heroAt(2.5).crop).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+  });
+
+  it('knows what is seen in a part of it', () => {
+    const items = [image('a', 0), image('b', 1000), image('c', 2000)];
+    const at = (x: number) => ({ x: x - 50, y: -50, width: 200, height: 350 });
+    const video = {
+      ...newVideo(view),
+      camera: [
+        { ...stop('s1', frameAt(0), 1), frame: at(0), arrival: 'cut' as const },
+        { ...stop('s2', frameAt(0), 1), frame: at(1000), arrival: 'cut' as const },
+      ],
+      motions: [motion('hide', ['b'], 1.5, 0.5)],
+    };
+    expect([...seenAt(video, items, [0.2, 0.6])]).toEqual(['a']);
+    expect([...seenAt(video, items, [0.2, 1.2])]).toEqual(['a', 'b']);
+    expect([...seenAt(video, items, [1.75])]).toEqual([]);
   });
 
   it('ends a spotlight on the middle one when no hero was chosen', () => {

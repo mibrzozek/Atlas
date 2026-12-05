@@ -9,7 +9,7 @@
 // Commands:
 //   help [command]                            print command reference (filtered to `command` if given)
 //   batch <steps JSON | --stdin | --file>     run many renderer commands sequentially in one IPC call
-//                                             (atomic rollback on error); each step is [method, ...args] or {"method","args"}
+//                                             (all put back when one fails); each step is [method, ...args] or {"method","args"}
 //   start                                     the user's Atlas, if it is not running: started by Windows
 //                                             (not by this command, so it lives on whatever happens to
 //                                             the shell), answered once it is ready
@@ -17,7 +17,8 @@
 //                                             src/main.ts or src/director/ is then in it); once ready
 //   reload                                    the window loaded again (any other change is then in it)
 //   whoAmI, tags, collections, workspaces, songs, effects, generated, ready
-//   addAsset <workspace id> <project/file.jpg>  index generated/ if needed and add a generated asset to workspace
+//   addAsset <workspace id> <project/file.jpg> [{"addSource": true}]   a picture of generated/ on the workspace; its number.
+//                                             Only when generated/ is a Source: ask the owner before making it one
 //   windows                                   every window: visible, minimized, off-screen, bounds
 //   duplicate <workspace id>                  a copy right after it, opened, as Duplicate does
 //   create <name> {"tag": "<tag>"} | {"collection": "<collection>"}   add "sample": 40, "seed": 1 for
@@ -64,8 +65,9 @@
 //   addCard <workspace id> <spec JSON>        centered kinetic typography card ({ lines, length, font?, weight?, shadow?, tag?, ... })
 //   letters <workspace id> [{"font", "weight", "shadow"}]   its cards and captions in other letters; none: the usual
 //   save <workspace id> phone|phone-full|full [{"normalize": true|false}]
-//                                             phone: 720p <= 26 MB into demo/; phone-full: 1080p onto Desktop (auto-normalized
-//                                             with FFmpeg to H.264 High 4.1 + faststart when available); full: uncapped into demo/
+//                                             phone: 720p <= 26 MB into demo/; phone-full: 1080p onto the Desktop; full:
+//                                             uncapped into demo/. normalize: encoded once more by FFmpeg, if installed, for
+//                                             a player that does not take it (it loses a little quality)
 //   clip <workspace id> <from> <to> [phone|phone-full|full]
 //                                             fast range-limited preview MP4 into demo/ for checking one transition in motion
 //   picture <workspace id> [times...] [{"width": 540}] --out <file.jpg>   frames side by side, each this wide

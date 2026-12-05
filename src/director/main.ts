@@ -6,9 +6,10 @@
  *
  * A local server (this computer only, a random port and token, both written to `.director/` in the
  * repository) that takes a command's name and JSON arguments and hands them to the page, which does only
- * the commands on its list, with the stores. It runs no other code. The only files it touches are the names in
- * `audio/` (a song is a plain name, matched against what is really there), the sound effects in
- * `audio/sfx/` (the same), and new files in `demo/`; no answer carries a path.
+ * the commands on its list, with the stores. It runs no other code, but FFmpeg on a video it just saved, where
+ * that is installed and asked for (`normalize`). The only files it touches are the names in `audio/` (a song
+ * is a plain name, matched against what is really there), in `audio/sfx/` and in `generated/` (the same), and
+ * new videos in `demo/` or, a whole reel (`phone-full`), on the Desktop; no answer carries a path.
  */
 import { execFile } from 'child_process';
 import crypto from 'crypto';
@@ -204,14 +205,13 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
   };
 
   /**
-   * Normalizes a WebCodecs-muxed MP4 in-place via FFmpeg (H.264 High 4.1, yuv420p, BT.709, 1s GOP,
-   * AAC 192k 48kHz, +faststart) so mobile players (Android Pixel, Google Drive, Instagram Reels)
-   * decode frame 0 immediately with no level/SAR/VUI mismatch. Degrades cleanly if ffmpeg is absent.
+   * A video just saved, encoded once more by FFmpeg in its place (H.264 High, a key frame every second): for a
+   * player that does not take it as Atlas saves it. It loses a little every time, so only when asked for.
+   * False when FFmpeg is not installed or fails: the video is then as it was saved
    */
-  const normalizeMp4 = (filePath: string, fps = 30): Promise<boolean> =>
+  const normalizeMp4 = (filePath: string, fps: number): Promise<boolean> =>
     new Promise((resolve) => {
       const bin = process.env.FFMPEG_PATH || 'ffmpeg';
-      const gop = String(fps === 60 ? 60 : 30);
       const tmpPath = `${filePath}.norm.mp4`;
       execFile(
         bin,
@@ -227,23 +227,18 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
           '-profile:v',
           'high',
           '-level',
-          '4.1',
+          // 4.1 holds 1080 × 1920 at 30 frames a second only
+          fps > 30 ? '4.2' : '4.1',
           '-pix_fmt',
           'yuv420p',
           '-crf',
           '18',
           '-g',
-          gop,
+          String(fps),
           '-keyint_min',
-          gop,
+          String(fps),
           '-sc_threshold',
           '0',
-          '-color_primaries',
-          'bt709',
-          '-color_trc',
-          'bt709',
-          '-colorspace',
-          'bt709',
           '-c:a',
           'aac',
           '-b:a',
@@ -332,11 +327,11 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
     }
     if (method === 'addAsset') {
       // A name exactly as `generated` lists it: never leaves generated/
-      const [workspace, name] = args;
+      const [workspace, name, options] = args;
       if (typeof name !== 'string' || !(await generatedAssets()).includes(name)) {
         return { ok: false, error: 'Not a generated asset in generated/: ' + String(name) };
       }
-      return inPage('addAsset', [workspace, path.join(generated, name), generated]);
+      return inPage('addAsset', [workspace, path.join(generated, name), generated, options]);
     }
     if (method === 'save') {
       const [workspace, size, rawOpts] = args;
@@ -347,30 +342,17 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
         rawOpts !== undefined && typeof rawOpts === 'object' && rawOpts !== null
           ? (rawOpts as { normalize?: boolean })
           : {};
-      const wantNormalize = opts.normalize ?? size === 'phone-full';
+      const wantNormalize = opts.normalize === true;
       const targetDir = size === 'phone-full' ? desktop : demo;
       await fse.mkdir(targetDir).catch(() => undefined);
       const answer = await inPage('save', [workspace, size, targetDir]);
       if (!answer.ok) {
         return answer;
       }
-      const savedObj =
-        typeof answer.result === 'object' && answer.result !== null
-          ? (answer.result as { path?: unknown; fps?: unknown })
-          : undefined;
-      const savedPath =
-        typeof answer.result === 'string'
-          ? answer.result
-          : typeof savedObj?.path === 'string'
-          ? savedObj.path
-          : undefined;
-      if (savedPath === undefined) {
-        return answer;
-      }
-      const savedFps = typeof savedObj?.fps === 'number' ? savedObj.fps : 30;
-      const normalized = wantNormalize ? await normalizeMp4(savedPath, savedFps) : false;
+      const saved = answer.result as { path: string; fps: number };
+      const normalized = wantNormalize && (await normalizeMp4(saved.path, saved.fps));
       const label =
-        size === 'phone-full' ? `Desktop/${path.basename(savedPath)}` : path.basename(savedPath);
+        size === 'phone-full' ? `Desktop/${path.basename(saved.path)}` : path.basename(saved.path);
       // Never leak the full OS path; include normalization status when requested
       return wantNormalize
         ? { ok: true, result: { file: label, normalized } }

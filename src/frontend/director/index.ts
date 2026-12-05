@@ -68,6 +68,7 @@ import {
   drawingOrder,
   VideoImages,
 } from '../containers/Workspace/workspaceVideo';
+import { ClientLocation } from '../entities/Location';
 import { ClientWorkspace } from '../entities/Workspace';
 import RootStore from '../stores/RootStore';
 import { batchOfCollection, batchOfTag } from '../stores/WorkspaceStore';
@@ -2110,30 +2111,42 @@ export function installDirector(rootStore: RootStore): void {
     },
 
     /**
-     * Indexes `generated/` if needed and adds a generated visual asset (path validated in main.ts)
-     * to the workspace. Returns its photo number in the workspace.
+     * A picture of `generated/` (its path checked in main.ts) put on the workspace; its photo number. Atlas
+     * shows only pictures of its Sources: `generated/` becomes one when asked for (`addSource`), never by itself
      */
-    addAsset: async (id: string, filePath: string, generatedDir: string) => {
+    addAsset: async (
+      id: string,
+      filePath: string,
+      generatedDir: string,
+      options: { addSource?: boolean } = {},
+    ) => {
+      requireObject(options, 'options');
       const workspace = workspaceOf(id);
       if (workspace.isLocked) {
         throw new Error('The workspace is locked');
       }
       const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
-      let loc = locationStore.locationList.find((l) => norm(l.path) === norm(generatedDir));
-      if (loc === undefined) {
-        loc = await locationStore.create(generatedDir);
-        await locationStore.initLocation(loc);
+      const findFile = async (source: ClientLocation) =>
+        (await locationStore.findLocationFiles(source.id)).find(
+          (f) => norm(f.absolutePath) === norm(filePath),
+        );
+      let source = locationStore.locationList.find((l) => norm(l.path) === norm(generatedDir));
+      if (source === undefined) {
+        if (options.addSource !== true) {
+          throw new Error(
+            'generated/ is not one of the Sources: ask the owner, then add {"addSource": true}',
+          );
+        }
+        source = await locationStore.create(generatedDir);
+        await locationStore.initLocation(source);
       }
-      let files = await locationStore.findLocationFiles(loc.id);
-      let file = files.find((f) => norm(f.absolutePath) === norm(filePath));
+      let file = await findFile(source);
       if (file === undefined) {
-        await locationStore.watchLocations();
-        files = await locationStore.findLocationFiles(loc.id);
-        file = files.find((f) => norm(f.absolutePath) === norm(filePath));
+        await locationStore.watchLocations(source);
+        file = await findFile(source);
       }
       if (file === undefined) {
-        const baseName = filePath.split(/[\\/]/).pop() ?? 'asset';
-        throw new Error(`Generated asset could not be indexed: ${baseName}`);
+        throw new Error('Atlas did not find the picture in generated/');
       }
       if (!workspace.fileIds.includes(file.id)) {
         workspace.addGroup(
