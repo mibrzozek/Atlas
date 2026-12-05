@@ -104,7 +104,7 @@
 //   move <workspace id> shot|layout <number> <to>
 //   setMusic <workspace id> {"start", "trim", "volume"}   trim: where in the song the video starts
 //   setSound <workspace id> <sound> {"at", "volume"}      a sound effect's start and volume; its new number
-//   setVideo <workspace id> {"fps": 30|60, "background": "#101010", "backdrop": "aurora"|"topo"|"mesh"|{...}|null}
+//   setVideo <workspace id> {"fps": 30|60, "background": "#101010", "backdrop": "aurora"|"topo"|"mesh"|"eclipse"|{...}|null}
 //   undo <workspace id>, redo <workspace id>
 //
 // A command sent while Atlas is starting or reloading waits until it is ready (3 minutes at most, then

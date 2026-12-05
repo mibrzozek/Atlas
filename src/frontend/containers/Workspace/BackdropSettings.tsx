@@ -21,6 +21,7 @@ const STYLES: readonly { value: 'none' | BackdropKind; name: string; detail: str
   { value: 'aurora', name: 'Aurora', detail: 'Ribbons of light' },
   { value: 'topo', name: 'Topo', detail: 'Glowing contour lines' },
   { value: 'mesh', name: 'Mesh', detail: 'Soft blobs of colour' },
+  { value: 'eclipse', name: 'Eclipse', detail: 'Prismatic halo and corona' },
 ];
 
 const PALETTE_NAMES: Record<BackdropPalette, string> = {
@@ -36,18 +37,21 @@ const FIRST_PALETTE: Record<BackdropKind, BackdropPalette> = {
   aurora: 'wrapped',
   topo: 'emerald',
   mesh: 'coral',
+  eclipse: 'wrapped',
 };
 
 const COUNT_NAMES: Record<BackdropKind, string> = {
   aurora: 'Ribbons',
   topo: 'Lines',
   mesh: 'Blobs',
+  eclipse: 'Flares',
 };
 
 const SPREAD_NAMES: Record<BackdropKind, { name: string; hint: string }> = {
   aurora: { name: 'Prism', hint: 'How far the colours spread across a ribbon' },
   topo: { name: 'Wave', hint: 'How much the lines wave' },
   mesh: { name: 'Orbit', hint: 'How far the blobs move from the middle' },
+  eclipse: { name: 'Prism', hint: 'Chromatic ring separation' },
 };
 
 const percent = (value: number) => `${Math.round(value * 100)}%`;

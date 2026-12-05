@@ -13,10 +13,10 @@
  */
 import { Motion, spotlightPhases } from './video-motion';
 
-export type BackdropKind = 'aurora' | 'topo' | 'mesh';
+export type BackdropKind = 'aurora' | 'topo' | 'mesh' | 'eclipse';
 export type BackdropPalette = 'wrapped' | 'emerald' | 'coral' | 'lavender' | 'holo';
 
-export const BACKDROP_KINDS: readonly BackdropKind[] = ['aurora', 'topo', 'mesh'];
+export const BACKDROP_KINDS: readonly BackdropKind[] = ['aurora', 'topo', 'mesh', 'eclipse'];
 export const BACKDROP_PALETTES: readonly BackdropPalette[] = [
   'wrapped',
   'emerald',
@@ -283,6 +283,9 @@ export function drawVideoBackdrop(
       break;
     case 'mesh':
       drawMesh(context, width, height, params);
+      break;
+    case 'eclipse':
+      drawEclipse(context, width, height, params);
       break;
     case 'aurora':
     default:
@@ -1041,6 +1044,194 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
     context.fillStyle = grad;
     context.fillRect(-R, -R, D, D);
   }
+  context.restore();
+}
+
+/**
+ * Dramatic luminous planetary eclipse with prismatic corona flares, chromatic ring dispersion,
+ * a velvet-dark occulting core (framing centered titles & hero photos cleanly), and an orbiting
+ * diamond-ring specular highlight.
+ */
+function drawEclipse(context: BackdropContext, width: number, height: number, p: DrawParams): void {
+  const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
+    p;
+  context.fillStyle = baseColor;
+  context.fillRect(0, 0, width, height);
+
+  const minSide = Math.min(width, height);
+  const { D, R } = enterRotatedSquare(context, width, height, angle);
+
+  // Eclipse geometry: slightly elliptical organic breathing, centered cleanly in the frame
+  const breathe = 1 + 0.022 * Math.sin(t * 0.55 + seed) + 0.028 * kick;
+  const ringR = minSide * 0.34 * Math.pow(scale, 0.72) * breathe;
+  const glowStrength = clamp((0.46 + 0.54 * bloom) * intensity * (1 + 0.18 * kick), 0, 1.5);
+  const hotAngle = t * 0.28 + seed * 1.13 - Math.PI * 0.32;
+  const prismShift = ringR * 0.045 * spread;
+
+  // 1. Quarter-res cached OffscreenCanvas for atmospheric corona, prismatic halo, & flares
+  const blurPx = Math.round(minSide * 0.036 * Math.max(0.25, blur));
+  const scratch = getAuroraScratch(D * 0.25);
+  const gctx: BackdropContext = scratch !== null ? scratch.ctx : context;
+  if (scratch !== null) {
+    scratch.ctx.save();
+    scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    scratch.ctx.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
+    scratch.ctx.translate(scratch.canvas.width / 2, scratch.canvas.height / 2);
+    scratch.ctx.scale(scratch.canvas.width / D, scratch.canvas.height / D);
+    scratch.ctx.filter = `blur(${Math.max(1.8, blurPx * 0.25).toFixed(1)}px)`;
+    scratch.ctx.globalCompositeOperation = 'screen';
+  } else {
+    context.save();
+    context.globalCompositeOperation = 'screen';
+  }
+
+  // 1a. Outer atmospheric corona haze (shifted slightly toward the orbiting diamond-ring hot spot)
+  const hx = Math.cos(hotAngle) * ringR;
+  const hy = Math.sin(hotAngle) * ringR;
+  const outerRad = ringR * (2.35 + 0.35 * blur);
+  const haloGrad = gctx.createRadialGradient(
+    hx * 0.22,
+    hy * 0.22,
+    ringR * 0.78,
+    0,
+    0,
+    Math.max(20, outerRad),
+  );
+  haloGrad.addColorStop(0, samplePaletteRgba(colors, 0.15, clamp(0.42 * glowStrength, 0, 0.92)));
+  haloGrad.addColorStop(0.32, samplePaletteRgba(colors, 0.48, clamp(0.28 * glowStrength, 0, 0.85)));
+  haloGrad.addColorStop(0.68, samplePaletteRgba(colors, 0.82, clamp(0.12 * glowStrength, 0, 0.7)));
+  haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  gctx.fillStyle = haloGrad;
+  gctx.fillRect(-R, -R, D, D);
+
+  // 1b. Chromatically dispersed prismatic rings (each palette colour slightly offset around the limb)
+  const nColors = Math.max(2, colors.length);
+  for (let c = 0; c < nColors; c++) {
+    const u = c / (nColors - 1);
+    const offsetAngle = hotAngle + (u - 0.5) * 1.4;
+    const ox = Math.cos(offsetAngle) * prismShift * (u - 0.5) * 2.1;
+    const oy = Math.sin(offsetAngle) * prismShift * (u - 0.5) * 2.1;
+    const r = ringR * (1 + (u - 0.5) * 0.075 * spread);
+    const alpha = clamp((0.36 + 0.26 * Math.sin(u * Math.PI)) * glowStrength, 0, 0.95);
+    gctx.beginPath();
+    gctx.arc(ox, oy, Math.max(8, r), 0, Math.PI * 2);
+    gctx.strokeStyle = samplePaletteRgba(colors, u, alpha);
+    gctx.lineWidth = ringR * (0.14 + 0.06 * blur);
+    gctx.stroke();
+  }
+
+  // 1c. Sculpted organic corona flares erupting tangentially around the eclipse limb
+  for (let i = 0; i < count; i++) {
+    const frac = i / Math.max(1, count);
+    const phase = i * 1.73 + seed * 0.87;
+    const baseAngle =
+      frac * Math.PI * 2 + t * (0.14 + (i % 3) * 0.04) + Math.sin(t * 0.4 + phase) * 0.18;
+    // Flares near the diamond-ring hot spot surge brighter & longer
+    const align = 0.5 + 0.5 * Math.cos(baseAngle - hotAngle);
+    const flareLen = ringR * (0.45 + 0.65 * align) * (0.75 + 0.35 * spread);
+    const arcSpan = 0.32 + 0.22 * align;
+    const fx = Math.cos(baseAngle) * (ringR + flareLen * 0.28);
+    const fy = Math.sin(baseAngle) * (ringR + flareLen * 0.28);
+    const fGrad = gctx.createRadialGradient(
+      Math.cos(baseAngle) * ringR,
+      Math.sin(baseAngle) * ringR,
+      ringR * 0.05,
+      fx,
+      fy,
+      Math.max(12, flareLen),
+    );
+    const colU = (frac + 0.15 * Math.sin(t * 0.3 + phase)) % 1;
+    const flareAlpha = clamp((0.28 + 0.52 * align) * glowStrength, 0, 0.96);
+    fGrad.addColorStop(0, samplePaletteRgba(colors, colU < 0 ? colU + 1 : colU, flareAlpha));
+    fGrad.addColorStop(0.5, samplePaletteRgba(colors, (colU + 0.25 + 1) % 1, flareAlpha * 0.36));
+    fGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+    gctx.save();
+    gctx.translate(fx, fy);
+    gctx.rotate(baseAngle + Math.PI / 2);
+    gctx.scale(1.65 + 0.4 * spread, 0.55 + 0.2 * blur);
+    gctx.fillStyle = fGrad;
+    gctx.beginPath();
+    gctx.arc(0, 0, Math.max(10, flareLen * (0.7 + arcSpan * 0.4)), 0, Math.PI * 2);
+    gctx.fill();
+    gctx.restore();
+  }
+
+  // 1d. Diamond-ring intense bloom right at `hotAngle` on the limb
+  const dRad = ringR * (0.62 + 0.22 * kick);
+  const dGrad = gctx.createRadialGradient(hx, hy, 0, hx, hy, Math.max(10, dRad));
+  dGrad.addColorStop(0, `rgba(255, 250, 245, ${clamp(0.75 * glowStrength, 0, 0.95).toFixed(3)})`);
+  dGrad.addColorStop(0.28, samplePaletteRgba(colors, 0.12, clamp(0.62 * glowStrength, 0, 0.92)));
+  dGrad.addColorStop(0.65, samplePaletteRgba(colors, 0.55, clamp(0.24 * glowStrength, 0, 0.8)));
+  dGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  gctx.fillStyle = dGrad;
+  gctx.fillRect(-R, -R, D, D);
+
+  if (scratch !== null) {
+    scratch.ctx.filter = 'none';
+    scratch.ctx.restore();
+    context.save();
+    context.globalCompositeOperation = 'screen';
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(scratch.canvas, -R, -R, D, D);
+    context.restore();
+  } else {
+    context.restore();
+  }
+
+  // 2. Velvet dark occulting core (keeps the center clean & dramatic for titles and hero photos)
+  context.save();
+  const coreGrad = context.createRadialGradient(0, 0, ringR * 0.72, 0, 0, ringR * 1.015);
+  coreGrad.addColorStop(0, baseColor);
+  coreGrad.addColorStop(0.86, baseColor);
+  coreGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  context.fillStyle = coreGrad;
+  context.beginPath();
+  context.arc(0, 0, ringR * 1.02, 0, Math.PI * 2);
+  context.fill();
+
+  // 3. Razor-sharp optically anti-aliased eclipse limb & diamond-ring arc
+  context.globalCompositeOperation = 'screen';
+  context.lineCap = 'round';
+  const rimGrad = context.createLinearGradient(hx * 1.05, hy * 1.05, -hx * 1.05, -hy * 1.05);
+  rimGrad.addColorStop(0, `rgba(255, 252, 246, ${clamp(0.92 * glowStrength, 0, 1).toFixed(3)})`);
+  rimGrad.addColorStop(0.22, samplePaletteRgba(colors, 0.15, clamp(0.76 * glowStrength, 0, 0.96)));
+  rimGrad.addColorStop(0.55, samplePaletteRgba(colors, 0.55, clamp(0.36 * glowStrength, 0, 0.85)));
+  rimGrad.addColorStop(1, samplePaletteRgba(colors, 0.88, clamp(0.14 * glowStrength, 0, 0.6)));
+
+  const rimWidth = Math.max(1.2, minSide * 0.0022);
+  // Soft optical AA cushion
+  context.beginPath();
+  context.arc(0, 0, ringR, 0, Math.PI * 2);
+  context.strokeStyle = rimGrad;
+  context.globalAlpha = 0.32;
+  context.lineWidth = rimWidth * 3.2;
+  context.stroke();
+
+  // Crisp luminous rim core
+  context.globalAlpha = 1;
+  context.lineWidth = rimWidth;
+  context.stroke();
+
+  // 4. Subtle anamorphic lens flare streak kissing the diamond-ring hot spot
+  const streakLen = ringR * (1.1 + 0.55 * spread) * (0.85 + 0.25 * kick);
+  const streakW = Math.max(1.5, minSide * 0.0045);
+  context.save();
+  context.translate(hx, hy);
+  context.rotate(hotAngle + Math.PI / 2);
+  const sGrad = context.createLinearGradient(-streakLen, 0, streakLen, 0);
+  sGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  sGrad.addColorStop(0.35, samplePaletteRgba(colors, 0.35, clamp(0.22 * glowStrength, 0, 0.7)));
+  sGrad.addColorStop(0.5, `rgba(255, 250, 245, ${clamp(0.72 * glowStrength, 0, 0.95).toFixed(3)})`);
+  sGrad.addColorStop(0.65, samplePaletteRgba(colors, 0.72, clamp(0.22 * glowStrength, 0, 0.7)));
+  sGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  context.fillStyle = sGrad;
+  context.beginPath();
+  context.ellipse(0, 0, streakLen, streakW, 0, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
+
   context.restore();
 }
 
