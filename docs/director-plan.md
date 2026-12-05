@@ -79,7 +79,13 @@ never code, and calls the stores and entities the buttons call:
 | `end <id> [seconds]` | Where the video ends; none: at the end of its camera again |
 | `waves <id> [strength]` | A wave rolling through the photos on every swell of its song (`wavesToTheMusic`) |
 | `edit <id> cuts\|flow\|mixed <seed>` | Shots, layouts and motions on the beats; another seed is another edit |
-| `save <id> phone\|phone-full\|full` | `phone` (≤ 26 MB) & `full` into `demo/`; `phone-full` (uncapped 1080p reel) onto Desktop |
+| `spotlightGrid <id> <spec>` | A grid of `photos` (or `"all"`) in which light sweeps to a `hero`, or to `heroes` in turn (`{"photo", "rank", "title", "subtitle"}`), the camera going in to each; `columns`, `gap`, `sweepTime`, `zoomTime`, `zoomOutTime`, `holdTime` (0.5 s at least with captions), `entrance`, `backdrop`, `font`, `weight`, `shadow`. **It replaces every shot and motion of the video**, with the captions and cards built before (one undo step); `append` keeps them and goes on after them, with photos not in a shot yet. Refused on a video with layouts |
+| `addCard <id> <spec>` | Lines of text (`{"lines": [{"text", "size", "color"}], "length", "arrival", "stay", "enter", "stagger", "tag", "font", "weight", "shadow"}`) with a shot of their own after the others. `tag` names the shot, its motions (`tag-in`, `tag-out`) and its layer group; `"append": false` starts the video anew with it |
+| `letters <id> [{"font", "weight", "shadow"}]` | The cards and captions (the texts in groups) in other letters; nothing given: the usual ones of a card. Cards made before a text kept its own letters need it once |
+| `beats <id>`, `fonts` | The tempo, beats, bars and swells in the time of the video; the fonts this machine can draw |
+| `addAsset <id> <project/file.jpg> [{"addSource": true}]` | A picture of `generated/` on the workspace. Only with `addSource` is `generated/` made a Source, so **ask the user first**; only that Source is looked through |
+| `clip <id> <from> <to> [size]` | Those seconds as an MP4 in `demo/`, to see one transition move; only the photos seen in it are decoded. Never in a `batch` |
+| `save <id> phone\|phone-full\|full [{"normalize": true}]` | `phone` (≤ 26 MB) & `full` into `demo/`; `phone-full` (uncapped 1080p reel) onto Desktop. `normalize`: encoded once more by FFmpeg, where there is one, for a player that refuses it; it loses a little quality, so only when asked |
 | `picture <id> <times…> [{"width": 540}]` | Small frames of the video side by side (`width`: 120 to 1080, 180 by default), a JPEG for Claude to look at |
 | `cuts <id> [{"width": 360, "from": 1}]` | Each cut side by side: the last moment of a shot and the arrival of the next, labelled `n\|n+1` with its time; the first and last frames too; 32 a sheet, `from` a shot to page on |
 | `verifySeams <id> [{"loop": true, "width": 240}]` | Computes pixel RMSE and max channel delta across every cut boundary (and `end\|start` when `loop: true`), with optional `--out` side-by-side JPEG |
@@ -100,13 +106,13 @@ them; **each command is one change to undo** (`rememberVideo`, and `isContinuing
 | `subject <id> <photo> [x y]` | Where a photo's subject is, as fractions of the whole photo (0 to 1, from the left and the top); without x and y it is taken away. A `setShot` of that photo (no `room`, no `align`) frames it on the subject as near the middle as the photo allows; `zoom` then keeps the subject where it is in the frame |
 | `setShot <id> <n> {…}` | What it shows: `photo` (filled; with `room`, all of it), `photos`, `title`, `all` or `frame` (up to `±1e7`); then `zoom`, `move`; `length`, `arrival`, `arrivalTime`, `stay`, `easing`; and `lock` (`true`, `false`, or photo number) |
 | `addShot <id> <after> {…}` | A new shot after shot `after` (0: the first), the same changes; the end set by hand stays |
-| `addMotion <id> <kind> <photos\|all> <start> {…}` | A motion of those photos; `length`, `strength`, `speed`, `stagger` |
-| `setMotion <id> <n> {…}` | Its `kind`, `photos`, `start`, `length`, `strength`, `speed`, `stagger` |
+| `addMotion <id> <kind> <photos\|all> <start> {…}` | A motion of those photos; `length`, `strength`, `speed`, `stagger`, `hold` (a spotlight), `tag` (a name to use instead of its number) |
+| `setMotion <id> <n> {…}` | Its `kind`, `photos`, `start`, `length`, `strength`, `speed`, `stagger`, `hold`, `tag` |
 | `setLayout <id> <n> {…}` | Its `length`, `transition`, `easing` |
 | `remove <id> shot\|layout\|motion <n…>` | Those removed; motions also by kind (`remove <id> motion pulse`) |
 | `move <id> shot\|layout <n> <to>` | Shot or layout `n` becomes number `to` |
 | `setMusic <id> {…}` | The song's `start` in the video, `trim` (where in the song the video starts), `volume` |
-| `setVideo <id> {…}` | `fps` (30, 60) and `background` (a CSS colour) |
+| `setVideo <id> {…}` | `fps` (30, 60), `background` (a CSS colour) and `backdrop`: `aurora`, `topo`, `mesh`, one of them with its settings (`{"kind", "palette", "intensity", "grain", …}`, `BACKDROP_NUMBERS`; a wrong one is refused), or `null` for none |
 | `undo <id>`, `redo <id>` | As Ctrl+Z and Ctrl+Y |
 
 The answers name photos by number, never by file. `picture` and `photos` look the surface up only after the

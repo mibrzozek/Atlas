@@ -473,6 +473,29 @@ Probe pitfalls that cost time:
   label beside control, one width per kind of control in rem, the first labels lined up, the buttons
   together at the right end (`.workspace-video-actions`); the tab is at least two rows tall and grows (the
   panel with it, through a `ResizeObserver`) rather than scroll. Checked at 100, 125 and 150% zoom.
+  A row of choices (`Choices`) is a `div` with its label, never a `<label>`: a click on the word chose the
+  first one.
+  **Backdrops** (`common/video-backdrop.ts`, tested): `video.backdrop` is drawn behind the photos, in every
+  frame of the preview and of the MP4 alike, only from the time, so the same moment is always the same picture.
+  Its numbers, their ranges and what they are when not set are one table (`BACKDROP_NUMBERS`), which the
+  sliders, the Director and `backdropFromRow` all go by: a new number goes there. Sizes follow the picture,
+  not its pixels: the grain was made for a short side of 1080 (`GRAIN_MADE_FOR`) and is scaled from that, or a
+  phone-sized video had coarser grain than its preview. Whatever a backdrop sets on the context is put back
+  around all of it (one `save` and `restore`), as the photos are drawn on the same one. The Backdrop tab
+  changes it with `rememberVideo`: one press on a control is one change to undo. "Hide foreground" and "Run
+  animation" are of the preview only (`VideoPlayer.endBackdropPreview` as the tab is left), never of the video.
+  **The spotlight motion** (`spotlight` in `common/video-motion.ts`): light sweeps over the photos and ends on
+  one (`heroOf`: the one chosen, or the middle one), which stays alone and whole (`uncropped`: grown from the
+  part the photo shows, its border with it) for `hold` seconds. Then everything comes back over `RETURN_TIME`,
+  unless the next spotlight starts `from` that hero (`isTakenOver`): without that rule the whole grid flashed
+  up for a moment between two heroes. `naturalEnd` counts `hold`. The backdrop's bloom keeps time with it
+  through the same `spotlightPhases`.
+  **The letters of a text** (`measureText.ts`): a text without a `fontFamily`, `fontWeight` or `shadow` of its
+  own is in the app's font, as texts always were. Cards and captions made by the Director carry theirs
+  (`CARD_TEXT`, Bahnschrift with a shadow). Never change the default for the sake of the cards: it changes, and
+  measures anew, every text the user ever wrote.
+  **Part of a video** (the Director's `clip`): only the photos seen in it are decoded (`seenAt`).
+  `ClientWorkspace.checkpoint()` answers a function that puts everything back, the undo history too.
   Every tab must be exactly as tall, or the panel's content jumps when switching: buttons in a row are
   held to the control height (the app's are at least 2rem), and the "Nothing selected" text is one line.
   The workspace is told how much the panel covers only once, as it opens (`onCover`): telling it again on
