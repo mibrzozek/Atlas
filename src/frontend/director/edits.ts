@@ -15,6 +15,17 @@ import {
   STAYS,
 } from 'common/video';
 import { clamp } from 'common/core';
+import {
+  BACKDROP_KINDS,
+  BACKDROP_NUMBERS,
+  BACKDROP_PALETTES,
+  backdropFromRow,
+  BackdropNumber,
+  isBackdropKind,
+  isBackdropPalette,
+  isHexColor,
+  VideoBackdrop,
+} from 'common/video-backdrop';
 import { isMotionKind, Motion } from 'common/video-motion';
 import { boundsOf, overlaps, Point, Rect } from 'common/workspace';
 
@@ -91,6 +102,40 @@ export function requireObject<T extends object>(value: unknown, name: string): T
     );
   }
   return value as T;
+}
+
+/** A backdrop as `setVideo` and `spotlightGrid` take it: a kind, all of its settings, or null for none */
+export function parseBackdrop(raw: unknown): VideoBackdrop | null {
+  if (raw === null) {
+    return null;
+  }
+  const given = requireObject<Record<string, unknown>>(
+    typeof raw === 'string' ? { kind: raw } : raw,
+    'backdrop',
+  );
+  const { kind, palette, baseColor, colors, ...numbers } = given;
+  if (!isBackdropKind(kind)) {
+    throw new Error(`backdrop.kind is ${BACKDROP_KINDS.join(', ')}`);
+  }
+  if (palette !== undefined && !isBackdropPalette(palette)) {
+    throw new Error(`backdrop.palette is ${BACKDROP_PALETTES.join(', ')}`);
+  }
+  if (baseColor !== undefined && !isHexColor(baseColor)) {
+    throw new Error('backdrop.baseColor is a colour such as #1a2b3c');
+  }
+  const isPalette = (list: unknown) =>
+    Array.isArray(list) && list.length >= 2 && list.length <= 6 && list.every(isHexColor);
+  if (colors !== undefined && !isPalette(colors)) {
+    throw new Error('backdrop.colors is 2 to 6 colours such as #1a2b3c');
+  }
+  for (const [name, value] of Object.entries(numbers)) {
+    if (!Object.prototype.hasOwnProperty.call(BACKDROP_NUMBERS, name)) {
+      throw new Error(`backdrop has no ${name}: only ${Object.keys(BACKDROP_NUMBERS).join(', ')}`);
+    }
+    const { min, max } = BACKDROP_NUMBERS[name as BackdropNumber];
+    numbers[name] = numberOf(value, `backdrop.${name}`, min, max);
+  }
+  return backdropFromRow({ ...given, ...numbers })!;
 }
 
 /** The thing numbered `n` (from 1) of a list */

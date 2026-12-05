@@ -13,17 +13,12 @@ import { EditStyle } from 'common/auto-edit';
 import { subjectOnFrame } from 'common/crop';
 import {
   arrivalTimeOf,
-  BACKDROP_KINDS,
-  BACKDROP_PALETTES,
-  BackdropKind,
   CameraStop,
   DEFAULT_ARRIVAL_TIME,
   EASINGS,
   FRAME_RATES,
   frameAround,
   InRow,
-  isBackdropKind,
-  isBackdropPalette,
   MAX_SOUND_VOLUME,
   predictedLayerForShot,
   SOUND_VOLUME,
@@ -31,13 +26,13 @@ import {
   startsOf,
   stateAt,
   VIDEO_FORMATS,
-  VideoBackdrop,
   videoBeats,
   videoLength,
   VideoProject,
   VideoSize,
   videoSwells,
 } from 'common/video';
+import { BackdropKind, VideoBackdrop } from 'common/video-backdrop';
 import { bridgeEndFrame, planZoomChain, ZoomChainNode } from 'common/zoom-chain';
 import { generateId } from '../../api/id';
 import { photoPath } from 'common/photo-path';
@@ -88,6 +83,7 @@ import {
   motionSpanInfo,
   numbered,
   numberOf,
+  parseBackdrop,
   parseBatchSteps,
   photoIds,
   photoNumbers,
@@ -139,71 +135,6 @@ function tag(context: CanvasRenderingContext2D, text: string, left: number, top:
   context.textAlign = 'left';
   context.textBaseline = 'top';
   context.fillText(text, left + 5, top + 4);
-}
-
-/** Validates a procedural backdrop argument (`'aurora' | { kind, palette?, intensity?, speed?, grain? } | null`) */
-function parseBackdrop(raw: unknown): VideoBackdrop | null {
-  if (raw === null) {
-    return null;
-  }
-  if (typeof raw === 'string') {
-    if (!isBackdropKind(raw)) {
-      throw new Error(`backdrop kind is ${BACKDROP_KINDS.join(', ')}`);
-    }
-    return { kind: raw };
-  }
-  if (typeof raw !== 'object') {
-    throw new Error(`backdrop is ${BACKDROP_KINDS.join(', ')}, an object, or null`);
-  }
-  const obj = raw as Record<string, unknown>;
-  if (!isBackdropKind(obj.kind)) {
-    throw new Error(`backdrop.kind is ${BACKDROP_KINDS.join(', ')}`);
-  }
-  if (obj.palette !== undefined && !isBackdropPalette(obj.palette)) {
-    throw new Error(`backdrop.palette is ${BACKDROP_PALETTES.join(', ')}`);
-  }
-  const baseColor =
-    typeof obj.baseColor === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(obj.baseColor)
-      ? obj.baseColor
-      : undefined;
-  const colors = Array.isArray(obj.colors)
-    ? obj.colors
-        .filter(
-          (c): c is string => typeof c === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c),
-        )
-        .slice(0, 6)
-    : undefined;
-  return {
-    kind: obj.kind,
-    ...(obj.palette !== undefined ? { palette: obj.palette } : undefined),
-    ...(baseColor !== undefined ? { baseColor } : undefined),
-    ...(colors !== undefined && colors.length >= 2 ? { colors } : undefined),
-    ...(obj.intensity !== undefined
-      ? { intensity: numberOf(obj.intensity, 'backdrop.intensity', 0, 2) }
-      : undefined),
-    ...(obj.speed !== undefined
-      ? { speed: numberOf(obj.speed, 'backdrop.speed', 0.1, 4) }
-      : undefined),
-    ...(obj.blur !== undefined ? { blur: numberOf(obj.blur, 'backdrop.blur', 0, 2) } : undefined),
-    ...(obj.count !== undefined
-      ? { count: Math.round(numberOf(obj.count, 'backdrop.count', 2, 12)) }
-      : undefined),
-    ...(obj.scale !== undefined
-      ? { scale: numberOf(obj.scale, 'backdrop.scale', 0.3, 2.5) }
-      : undefined),
-    ...(obj.spread !== undefined
-      ? { spread: numberOf(obj.spread, 'backdrop.spread', 0, 2) }
-      : undefined),
-    ...(obj.angle !== undefined
-      ? { angle: Math.round(numberOf(obj.angle, 'backdrop.angle', -180, 180)) }
-      : undefined),
-    ...(obj.grain !== undefined
-      ? { grain: numberOf(obj.grain, 'backdrop.grain', 0, 1) }
-      : undefined),
-    ...(obj.seed !== undefined
-      ? { seed: Math.round(numberOf(obj.seed, 'backdrop.seed', 0, 999)) }
-      : undefined),
-  };
 }
 
 export function installDirector(rootStore: RootStore): void {

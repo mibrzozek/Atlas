@@ -13,20 +13,9 @@
  */
 
 import { Crop, cropFromRow, cropOf } from './crop';
-import { isBackdropKind, isBackdropPalette, isHexColor, VideoBackdrop } from './video-backdrop';
+import { backdropFromRow, VideoBackdrop } from './video-backdrop';
 import { isMotionKind, Motion, motionAt, MotionTransform, SpotlightBounds } from './video-motion';
 import type { Rect, Size, WorkspaceItem } from './workspace';
-
-export type { BackdropKind, BackdropPalette, VideoBackdrop } from './video-backdrop';
-export {
-  BACKDROP_KINDS,
-  BACKDROP_PALETTE_DEFAULTS,
-  BACKDROP_PALETTES,
-  isBackdropKind,
-  isBackdropPalette,
-  isHexColor,
-  resolvedBackdropColors,
-} from './video-backdrop';
 
 /** The shapes a video is made in, for where it will be shown */
 export interface VideoFormat extends Size {
@@ -986,32 +975,6 @@ export function videoFromRow(value: unknown): VideoProject | undefined {
     music: musicFromRow(music),
     sounds: soundsFromRow(row.sounds),
     end: isNumber(row.end) && row.end > 0 ? row.end : undefined,
-  };
-}
-
-function backdropFromRow(value: unknown): VideoBackdrop | undefined {
-  if (value === null || typeof value !== 'object') {
-    return undefined;
-  }
-  const b = value as Partial<VideoBackdrop>;
-  if (!isBackdropKind(b.kind)) {
-    return undefined;
-  }
-  const colors = Array.isArray(b.colors) ? b.colors.filter(isHexColor).slice(0, 6) : undefined;
-  return {
-    kind: b.kind,
-    ...(isBackdropPalette(b.palette) ? { palette: b.palette } : undefined),
-    ...(isHexColor(b.baseColor) ? { baseColor: b.baseColor } : undefined),
-    ...(colors !== undefined && colors.length >= 2 ? { colors } : undefined),
-    ...(isNumber(b.intensity) ? { intensity: Math.min(2, Math.max(0, b.intensity)) } : undefined),
-    ...(isNumber(b.speed) ? { speed: Math.min(4, Math.max(0.1, b.speed)) } : undefined),
-    ...(isNumber(b.blur) ? { blur: Math.min(2, Math.max(0, b.blur)) } : undefined),
-    ...(isNumber(b.count) ? { count: Math.round(Math.min(12, Math.max(2, b.count))) } : undefined),
-    ...(isNumber(b.scale) ? { scale: Math.min(2.5, Math.max(0.3, b.scale)) } : undefined),
-    ...(isNumber(b.spread) ? { spread: Math.min(2, Math.max(0, b.spread)) } : undefined),
-    ...(isNumber(b.angle) ? { angle: Math.min(180, Math.max(-180, b.angle)) } : undefined),
-    ...(isNumber(b.grain) ? { grain: Math.min(1, Math.max(0, b.grain)) } : undefined),
-    ...(isNumber(b.seed) ? { seed: Math.round(Math.min(999, Math.max(0, b.seed))) } : undefined),
   };
 }
 

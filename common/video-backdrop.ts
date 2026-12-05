@@ -11,7 +11,7 @@
  * 100% deterministic at any timestamp `time`: live 60fps preview, contact strips, and MP4 export
  * render pixel-identically.
  */
-import { Motion } from './video-motion';
+import { Motion, spotlightPhases } from './video-motion';
 
 export type BackdropKind = 'aurora' | 'topo' | 'mesh';
 export type BackdropPalette = 'wrapped' | 'emerald' | 'coral' | 'lavender' | 'holo';
@@ -58,25 +58,55 @@ export interface VideoBackdrop {
   baseColor?: string;
   /** Optional custom hex colours for ribbons / contours / orbs (up to 6) */
   colors?: string[];
-  /** Glow / brightness strength, 0 to 2 (default 1) */
+  /** Glow / brightness strength */
   intensity?: number;
-  /** Animation speed multiplier, 0.1 to 4 (default 1) */
+  /** Animation speed multiplier */
   speed?: number;
-  /** Softness / blur multiplier, 0 to 2 (default 1) */
+  /** Softness / blur multiplier */
   blur?: number;
-  /** Element count (ribbons / contour lines / blobs), 2 to 12 */
+  /** Element count (ribbons / contour lines / blobs) */
   count?: number;
-  /** Ribbon thickness / contour spacing / orb size multiplier, 0.3 to 2.5 (default 1) */
+  /** Ribbon thickness / contour spacing / orb size multiplier */
   scale?: number;
-  /** Spectral spread / wave amplitude / orbit spread, 0 to 2 (default 1) */
+  /** Spectral spread / wave amplitude / orbit spread */
   spread?: number;
-  /** Orientation rotation in degrees, -180 to 180 (default 0) */
+  /** Orientation rotation in degrees */
   angle?: number;
-  /** Subtle cinema grain amount, 0 to 1 (default 0.45) */
+  /** Subtle cinema grain amount */
   grain?: number;
-  /** Phase seed for variations, 0 to 999 (default 0) */
+  /** Phase seed for variations */
   seed?: number;
 }
+
+export type BackdropNumber = Exclude<
+  keyof VideoBackdrop,
+  'kind' | 'palette' | 'baseColor' | 'colors'
+>;
+
+/** The least and the most of each number of a backdrop, and what it is when it is not set */
+export const BACKDROP_NUMBERS: Record<
+  BackdropNumber,
+  { min: number; max: number; usual: number; isWhole?: boolean }
+> = {
+  intensity: { min: 0, max: 2, usual: 1 },
+  speed: { min: 0.1, max: 4, usual: 1 },
+  blur: { min: 0, max: 2, usual: 1 },
+  // Of an aurora: the others have their own (`usualCount`)
+  count: { min: 2, max: 12, usual: 6, isWhole: true },
+  scale: { min: 0.3, max: 2.5, usual: 1 },
+  spread: { min: 0, max: 2, usual: 1 },
+  angle: { min: -180, max: 180, usual: 0, isWhole: true },
+  grain: { min: 0, max: 1, usual: 0.45 },
+  seed: { min: 0, max: 999, usual: 0, isWhole: true },
+};
+
+/** How many ribbons, lines or blobs a kind has when it is not set */
+export const usualCount = (kind: BackdropKind): number =>
+  kind === 'topo' ? 9 : kind === 'mesh' ? 5 : BACKDROP_NUMBERS.count.usual;
+
+/** A number of a backdrop: the one set, or else the usual one */
+export const backdropNumber = (backdrop: VideoBackdrop, name: BackdropNumber): number =>
+  backdrop[name] ?? (name === 'count' ? usualCount(backdrop.kind) : BACKDROP_NUMBERS[name].usual);
 
 export const isBackdropKind = (value: unknown): value is BackdropKind =>
   typeof value === 'string' && (BACKDROP_KINDS as readonly string[]).includes(value);
@@ -87,7 +117,34 @@ export const isBackdropPalette = (value: unknown): value is BackdropPalette =>
 export const isHexColor = (value: unknown): value is string =>
   typeof value === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value);
 
-/** Resolves effective base colour and palette colours for a `VideoBackdrop` */
+/** `#abc` written out, as a colour field of the page needs it */
+const sixDigits = (hex: string) => (hex.length === 4 ? hex.replace(/[0-9a-f]/gi, '$&$&') : hex);
+
+/** A backdrop as it was stored: what is not one is left out, and numbers are kept within their limits */
+export function backdropFromRow(value: unknown): VideoBackdrop | undefined {
+  const stored = (value ?? {}) as Partial<VideoBackdrop>;
+  if (!isBackdropKind(stored.kind)) {
+    return undefined;
+  }
+  const colors = Array.isArray(stored.colors) ? stored.colors.filter(isHexColor).slice(0, 6) : [];
+  const backdrop: VideoBackdrop = {
+    kind: stored.kind,
+    ...(isBackdropPalette(stored.palette) ? { palette: stored.palette } : undefined),
+    ...(isHexColor(stored.baseColor) ? { baseColor: stored.baseColor } : undefined),
+    ...(colors.length >= 2 ? { colors } : undefined),
+  };
+  for (const name of Object.keys(BACKDROP_NUMBERS) as BackdropNumber[]) {
+    const number = stored[name];
+    if (typeof number === 'number' && Number.isFinite(number)) {
+      const { min, max, isWhole } = BACKDROP_NUMBERS[name];
+      const within = clamp(number, min, max);
+      backdrop[name] = isWhole === true ? Math.round(within) : within;
+    }
+  }
+  return backdrop;
+}
+
+/** The colours a backdrop is drawn in, its own or its palette's, each as `#rrggbb` */
 export function resolvedBackdropColors(backdrop: VideoBackdrop): {
   baseColor: string;
   colors: string[];
@@ -98,8 +155,8 @@ export function resolvedBackdropColors(backdrop: VideoBackdrop): {
     ? backdrop.colors.filter(isHexColor).slice(0, 6)
     : [];
   return {
-    baseColor,
-    colors: custom.length >= 2 ? custom : [...preset.colors],
+    baseColor: sixDigits(baseColor),
+    colors: (custom.length >= 2 ? custom : [...preset.colors]).map(sixDigits),
   };
 }
 
@@ -119,20 +176,15 @@ export function backdropBloomAt(time: number, motions: readonly Motion[] = []): 
       continue;
     }
     const u = into / m.length;
-    const hasFrom = typeof m.from === 'string' && m.from.length > 0;
-    let level: number;
-    if (hasFrom) {
-      if (u < 0.22) {
-        level = lerp(1, 0.0, smoothstep(u / 0.22));
-      } else if (u < 0.72) {
-        level = 0.0;
-      } else {
-        level = lerp(0.0, 1, smoothstep((u - 0.72) / 0.28));
-      }
-    } else if (u < 0.68) {
-      level = 0.0;
-    } else {
-      level = lerp(0.0, 1, smoothstep((u - 0.68) / 0.32));
+    const isChained = m.from !== undefined;
+    const { emergeEnd, sweepEnd, swellEnd } = spotlightPhases(isChained);
+    // Comes back as the hero swells
+    const riseFrom = (sweepEnd + swellEnd) / 2;
+    let level = 0;
+    if (isChained && u < emergeEnd) {
+      level = 1 - smoothstep(u / emergeEnd);
+    } else if (u > riseFrom) {
+      level = smoothstep((u - riseFrom) / (1 - riseFrom));
     }
     if (level < bloom) {
       bloom = level;
@@ -195,28 +247,21 @@ export function drawVideoBackdrop(
   if (width <= 0 || height <= 0) {
     return;
   }
-  const intensity = clamp(backdrop.intensity ?? 1, 0, 2);
-  const speed = clamp(backdrop.speed ?? 1, 0.1, 4);
-  const blur = clamp(backdrop.blur ?? 1, 0, 2);
-  const defaultCount = backdrop.kind === 'topo' ? 9 : backdrop.kind === 'mesh' ? 5 : 6;
-  const count = Math.round(clamp(backdrop.count ?? defaultCount, 2, 12));
-  const scale = clamp(backdrop.scale ?? 1, 0.3, 2.5);
-  const spread = clamp(backdrop.spread ?? 1, 0, 2);
-  const angle = clamp(backdrop.angle ?? 0, -180, 180);
-  const grain = clamp(backdrop.grain ?? 0.45, 0, 1);
-  const seed = clamp(backdrop.seed ?? 0, 0, 999);
+  const number = (name: BackdropNumber) => backdropNumber(backdrop, name);
+  const seed = number('seed');
+  const grain = number('grain');
   const { baseColor, colors } = resolvedBackdropColors(backdrop);
 
   const params: DrawParams = {
     baseColor,
     colors,
-    t: time * speed + seed * 1.37,
-    intensity,
-    blur,
-    count,
-    scale,
-    spread,
-    angle,
+    t: time * number('speed') + seed * 1.37,
+    intensity: number('intensity'),
+    blur: number('blur'),
+    count: number('count'),
+    scale: number('scale'),
+    spread: number('spread'),
+    angle: number('angle'),
     seed,
     kick: beatKick(playheadTime, beats),
     bloom:
@@ -230,6 +275,8 @@ export function drawVideoBackdrop(
   context.globalAlpha = 1;
   context.globalCompositeOperation = 'source-over';
 
+  // Each turns the canvas around its middle (`enterRotatedSquare`): turned back for the grain over it
+  context.save();
   switch (backdrop.kind) {
     case 'topo':
       drawTopo(context, width, height, params);
@@ -242,6 +289,7 @@ export function drawVideoBackdrop(
       drawAurora(context, width, height, params);
       break;
   }
+  context.restore();
 
   if (grain > 0.01) {
     drawGrain(context, width, height, time, grain);
@@ -584,8 +632,8 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
 /**
  * Rich organic multi-layer fluid gradient mesh in a full circumscribed rotated square:
  * deep ambient base blobs + luminous orbiting liquid-glass highlights.
- * Uses smooth radial gradients directly (no expensive full-res Gaussian blur filter) so 1080p/60fps
- * preview and export stay fast while `blur` still modulates orb softness and radius.
+ * `blur` is how early a blob begins to fade on the way to its edge: a blur filter at full size was too
+ * slow for playing and saving.
  */
 function drawMesh(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
@@ -594,7 +642,7 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
   context.fillRect(0, 0, width, height);
 
   const { D, R } = enterRotatedSquare(context, width, height, angle);
-  const softness = clamp(blur, 0.2, 2.0);
+  const fadesFrom = 0.85 - 0.3 * blur;
 
   context.save();
   context.globalCompositeOperation = 'screen';
@@ -606,7 +654,7 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
     const phase = i * 1.67 + 0.5 + seed * 0.91;
     const cx = R * 0.52 * spread * Math.sin(t * (0.32 + i * 0.065) + phase);
     const cy = R * 0.52 * spread * Math.cos(t * (0.27 + i * 0.055) + phase * 1.3);
-    const r = D * (0.36 + 0.07 * Math.sin(t * 0.48 + phase)) * scale * (0.85 + 0.15 * softness);
+    const r = D * (0.36 + 0.07 * Math.sin(t * 0.48 + phase)) * scale;
     const grad = context.createRadialGradient(
       cx - r * 0.14,
       cy - r * 0.14,
@@ -616,7 +664,7 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
       Math.max(12, r),
     );
     grad.addColorStop(0, hexToRgba(color, 0.72));
-    grad.addColorStop(0.55, hexToRgba(nextColor, 0.32));
+    grad.addColorStop(fadesFrom, hexToRgba(nextColor, 0.32));
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     context.fillStyle = grad;
     context.fillRect(-R, -R, D, D);
@@ -662,10 +710,15 @@ function cubicTangent(
   };
 }
 
+/** The shorter side of the video at which a grain is a pixel */
+const GRAIN_MADE_FOR = 1080;
 let grainTile: HTMLCanvasElement | OffscreenCanvas | undefined;
 const grainPatterns = new WeakMap<BackdropContext, CanvasPattern>();
 
-/** Deterministic subtle film grain stamped from a tiny cached 128×128 tile (pattern cached per context) */
+/**
+ * Film grain over all of it, the same at a time however large it is drawn (the preview, a phone, full size).
+ * Stamped from a tile made once, its pattern kept for each canvas
+ */
 function drawGrain(
   context: BackdropContext,
   width: number,
@@ -718,17 +771,16 @@ function drawGrain(
   context.save();
   context.globalCompositeOperation = 'overlay';
   context.globalAlpha = amount * 0.085;
+  const size = Math.min(width, height) / GRAIN_MADE_FOR;
+  context.scale(size, size);
   context.translate(-ox, -oy);
   context.fillStyle = pattern;
-  context.fillRect(ox, oy, width + 128, height + 128);
+  context.fillRect(ox, oy, width / size, height / size);
   context.restore();
 }
 
 function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '');
-  const full =
-    clean.length === 3 ? clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2] : clean;
-  const n = parseInt(full, 16);
+  const n = parseInt(hex.slice(1), 16);
   const r = (n >> 16) & 255;
   const g = (n >> 8) & 255;
   const b = n & 255;

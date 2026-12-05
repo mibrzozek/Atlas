@@ -87,13 +87,18 @@ export class VideoPlayer {
     }
   }
 
+  /** The preview shows the video as it is again: what the Backdrop tab changes in it ends with the tab */
+  @action.bound endBackdropPreview(): void {
+    this.hideForeground = false;
+    this.animateBackdrop = false;
+  }
+
   /** Back to editing on the workspace */
   @action.bound close(): void {
     this.isPlaying = false;
     this.isShowing = false;
     this.isFullscreen = false;
-    this.hideForeground = false;
-    this.animateBackdrop = false;
+    this.endBackdropPreview();
   }
 
   /** What the camera sees at the playhead over the whole window, or back to the workspace */

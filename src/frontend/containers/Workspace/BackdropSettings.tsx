@@ -1,26 +1,29 @@
 import { observer } from 'mobx-react-lite';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 import {
-  BACKDROP_PALETTE_DEFAULTS,
+  BACKDROP_NUMBERS,
   BACKDROP_PALETTES,
   BackdropKind,
+  backdropNumber,
+  BackdropNumber,
   BackdropPalette,
   resolvedBackdropColors,
   VideoBackdrop,
-} from 'common/video';
+} from 'common/video-backdrop';
 import { Button, IconSet } from 'widgets';
 import { ClientWorkspace } from '../../entities/Workspace';
 import { VideoPlayer } from './VideoPlayer';
+import { Choices } from './VideoSettings';
 
-const STYLE_OPTIONS: ReadonlyArray<{ value: 'none' | BackdropKind; name: string }> = [
-  { value: 'none', name: 'Solid' },
-  { value: 'aurora', name: 'Aurora' },
-  { value: 'topo', name: 'Topo' },
-  { value: 'mesh', name: 'Mesh' },
+const STYLES: readonly { value: 'none' | BackdropKind; name: string; detail: string }[] = [
+  { value: 'none', name: 'Solid', detail: 'One colour' },
+  { value: 'aurora', name: 'Aurora', detail: 'Ribbons of light' },
+  { value: 'topo', name: 'Topo', detail: 'Glowing contour lines' },
+  { value: 'mesh', name: 'Mesh', detail: 'Soft blobs of colour' },
 ];
 
-const PALETTE_LABELS: Record<BackdropPalette, string> = {
+const PALETTE_NAMES: Record<BackdropPalette, string> = {
   wrapped: 'Wrapped',
   emerald: 'Emerald',
   coral: 'Coral',
@@ -28,316 +31,223 @@ const PALETTE_LABELS: Record<BackdropPalette, string> = {
   holo: 'Holo Foil',
 };
 
-const COUNT_LABEL: Record<BackdropKind, string> = {
+/** The palette each style begins with */
+const FIRST_PALETTE: Record<BackdropKind, BackdropPalette> = {
+  aurora: 'wrapped',
+  topo: 'emerald',
+  mesh: 'coral',
+};
+
+const COUNT_NAMES: Record<BackdropKind, string> = {
   aurora: 'Ribbons',
   topo: 'Lines',
   mesh: 'Blobs',
 };
 
-const SPREAD_LABEL: Record<BackdropKind, string> = {
-  aurora: 'Prism',
-  topo: 'Wave',
-  mesh: 'Orbit',
+const SPREAD_NAMES: Record<BackdropKind, { name: string; hint: string }> = {
+  aurora: { name: 'Prism', hint: 'How far the colours spread across a ribbon' },
+  topo: { name: 'Wave', hint: 'How much the lines wave' },
+  mesh: { name: 'Orbit', hint: 'How far the blobs move from the middle' },
 };
 
-const DEFAULT_COUNT: Record<BackdropKind, number> = {
-  aurora: 6,
-  topo: 9,
-  mesh: 5,
-};
+const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 /**
- * The Backdrop tab of the Video panel (between Selected and Export): compact color and procedural
- * shaping controls that live-update the full-stage VideoPreview at the current playhead while
- * keeping the timeline directly accessible underneath.
+ * The Backdrop tab of the video: what is behind everything, shown in the preview as it is changed. Every
+ * change made before the controls are left (or pressed again) is one change to undo
  */
 export const BackdropSettings = observer(
   ({ workspace, player }: { workspace: ClientWorkspace; player: VideoPlayer }) => {
     const video = workspace.video!;
-    const backdrop = video.backdrop;
+    const { backdrop } = video;
+    const hasBackdrop = backdrop !== undefined;
+    useEffect(() => () => player.endBackdropPreview(), [player, hasBackdrop]);
 
-    const update = (patch: Partial<VideoBackdrop>) => {
-      const base: VideoBackdrop = backdrop ?? { kind: 'aurora', palette: 'wrapped' };
-      workspace.setVideoOptions({ backdrop: { ...base, ...patch } });
-    };
-
-    const setKind = (next: 'none' | BackdropKind) => {
-      if (next === 'none') {
-        workspace.setVideoOptions({ backdrop: undefined });
-        return;
+    const isRemembered = useRef(false);
+    const startAgain = () => (isRemembered.current = false);
+    const change = (options: Parameters<typeof workspace.setVideoOptions>[0]) => {
+      if (!isRemembered.current) {
+        workspace.rememberVideo();
+        isRemembered.current = true;
       }
-      const current = backdrop;
-      const defaultPalette: BackdropPalette =
-        next === 'topo' ? 'emerald' : next === 'mesh' ? 'coral' : 'wrapped';
-      workspace.setVideoOptions({
-        backdrop: {
-          ...(current ?? {}),
-          kind: next,
-          palette: current?.palette ?? defaultPalette,
-          count: DEFAULT_COUNT[next],
-        },
-      });
+      workspace.setVideoOptions(options);
     };
-
-    const setPalette = (palette: BackdropPalette) => {
-      const base: VideoBackdrop = backdrop ?? { kind: 'aurora' };
-      workspace.setVideoOptions({
-        backdrop: {
-          ...base,
-          palette,
-          baseColor: undefined,
-          colors: undefined,
-        },
-      });
+    /** A change that is a step of its own, however often its button is pressed */
+    const choose = (next: VideoBackdrop | undefined) => {
+      startAgain();
+      change({ backdrop: next });
+      startAgain();
     };
-
-    const toSixDigitHex = (color: string, fallback = '#0a0814'): string => {
-      const c = color.trim();
-      if (/^#[0-9a-fA-F]{6}$/.test(c)) {
-        return c;
-      }
-      if (/^#[0-9a-fA-F]{3}$/.test(c)) {
-        return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`;
-      }
-      return fallback;
-    };
-
-    const resolved = backdrop !== undefined ? resolvedBackdropColors(backdrop) : undefined;
-    const activeColors = (resolved?.colors ?? [...BACKDROP_PALETTE_DEFAULTS.wrapped.colors]).map(
-      (c) => toSixDigitHex(c, '#e85d75'),
+    const chooseStyle = (style: 'none' | BackdropKind) =>
+      choose(
+        style === 'none'
+          ? undefined
+          : {
+              ...backdrop,
+              kind: style,
+              palette: backdrop?.palette ?? FIRST_PALETTE[style],
+              // As many as the style usually has
+              count: undefined,
+            },
+      );
+    const styleChoice = (
+      <Choices
+        label="Style"
+        options={STYLES}
+        value={backdrop?.kind ?? 'none'}
+        onChange={chooseStyle}
+      />
     );
-    const activeBase = toSixDigitHex(resolved?.baseColor ?? video.background);
 
-    const setColorAt = (index: number, value: string) => {
-      const nextColors = [...activeColors];
-      nextColors[index] = value;
-      update({ colors: nextColors });
-    };
-
-    const randomize = () => {
-      update({ seed: Math.floor(Math.random() * 999) });
-    };
-
-    const reset = () => {
-      if (backdrop === undefined) {
-        return;
-      }
-      workspace.setVideoOptions({
-        backdrop: {
-          kind: backdrop.kind,
-          palette: backdrop.palette ?? 'wrapped',
-        },
-      });
-    };
-
-    return (
-      <div className="workspace-video-settings">
-        <div className="workspace-video-row">
-          <label>
-            <span>Style</span>
-            <div className="workspace-video-choices" role="radiogroup" aria-label="Backdrop style">
-              {STYLE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={(backdrop?.kind ?? 'none') === opt.value}
-                  onClick={() => setKind(opt.value)}
-                >
-                  {opt.name}
-                </button>
-              ))}
-            </div>
-          </label>
-
-          {backdrop !== undefined ? (
-            <>
-              <label>
-                <span>Palette</span>
-                <select
-                  value={backdrop.palette ?? 'wrapped'}
-                  onChange={(event) => setPalette(event.target.value as BackdropPalette)}
-                >
-                  {BACKDROP_PALETTES.map((pal) => (
-                    <option key={pal} value={pal}>
-                      {PALETTE_LABELS[pal]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>Base</span>
-                <input
-                  type="color"
-                  value={activeBase}
-                  onChange={(event) => update({ baseColor: event.target.value })}
-                />
-              </label>
-              <label>
-                <span>Colors</span>
-                <div className="workspace-backdrop-swatches">
-                  {activeColors.map((hex, i) => (
-                    <input
-                      key={i}
-                      type="color"
-                      aria-label={`Color ${i + 1}`}
-                      value={hex}
-                      onChange={(event) => setColorAt(i, event.target.value)}
-                    />
-                  ))}
-                </div>
-              </label>
-              <label className="workspace-backdrop-toggle">
-                <input
-                  type="checkbox"
-                  checked={player.hideForeground}
-                  onChange={(event) => player.setHideForeground(event.target.checked)}
-                />
-                <span>Hide foreground</span>
-              </label>
-              <label className="workspace-backdrop-toggle">
-                <input
-                  type="checkbox"
-                  checked={player.animateBackdrop}
-                  onChange={(event) => player.setAnimateBackdrop(event.target.checked)}
-                />
-                <span>Run animation</span>
-              </label>
-              <div className="workspace-video-actions">
-                <Button
-                  icon={IconSet.SHUFFLE}
-                  text="Randomize"
-                  tooltip="Try a new procedural variation (seed)"
-                  onClick={randomize}
-                />
-                <Button
-                  icon={IconSet.RELOAD}
-                  text="Reset"
-                  tooltip="Reset colors and shaping controls to preset defaults"
-                  onClick={reset}
-                />
-              </div>
-            </>
-          ) : (
+    if (backdrop === undefined) {
+      return (
+        <div className="workspace-video-settings" onPointerDown={startAgain} onFocus={startAgain}>
+          <div className="workspace-video-row">
+            {styleChoice}
             <label>
               <span>Colour</span>
               <input
                 type="color"
                 value={video.background}
-                onChange={(event) => workspace.setVideoOptions({ background: event.target.value })}
+                onChange={(event) => change({ background: event.target.value })}
               />
             </label>
-          )}
+          </div>
         </div>
+      );
+    }
 
-        {backdrop !== undefined && (
-          <div className="workspace-backdrop-sliders">
-            <Slider
-              label="Intensity"
-              value={backdrop.intensity ?? 1}
-              min={0}
-              max={2}
-              step={0.05}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={(intensity) => update({ intensity })}
+    const { baseColor, colors } = resolvedBackdropColors(backdrop);
+    const update = (changes: Partial<VideoBackdrop>) =>
+      change({ backdrop: { ...backdrop, ...changes } });
+    const slider = (
+      name: BackdropNumber,
+      label: string,
+      hint: string,
+      step: number,
+      shown: (value: number) => string,
+    ) => {
+      const value = backdropNumber(backdrop, name);
+      const { min, max } = BACKDROP_NUMBERS[name];
+      return (
+        <label data-tooltip={hint}>
+          <span>{label}</span>
+          <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(event) => update({ [name]: Number(event.target.value) })}
+          />
+          <output>{shown(value)}</output>
+        </label>
+      );
+    };
+    const spread = SPREAD_NAMES[backdrop.kind];
+    const countName = COUNT_NAMES[backdrop.kind];
+    return (
+      <div className="workspace-video-settings" onPointerDown={startAgain} onFocus={startAgain}>
+        <div className="workspace-video-row">
+          {styleChoice}
+          <label>
+            <span>Palette</span>
+            <select
+              value={backdrop.palette ?? 'wrapped'}
+              onChange={(event) =>
+                choose({
+                  ...backdrop,
+                  palette: event.target.value as BackdropPalette,
+                  baseColor: undefined,
+                  colors: undefined,
+                })
+              }
+            >
+              {BACKDROP_PALETTES.map((palette) => (
+                <option key={palette} value={palette}>
+                  {PALETTE_NAMES[palette]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label data-tooltip="What is behind the light">
+            <span>Base</span>
+            <input
+              type="color"
+              value={baseColor}
+              onChange={(event) => update({ baseColor: event.target.value })}
             />
-            <Slider
-              label="Speed"
-              value={backdrop.speed ?? 1}
-              min={0.1}
-              max={4}
-              step={0.1}
-              format={(v) => `${v.toFixed(1)}×`}
-              onChange={(speed) => update({ speed })}
+          </label>
+          <div className="workspace-video-field" role="group" aria-label="Colours">
+            <span>Colours</span>
+            <div className="workspace-backdrop-swatches">
+              {colors.map((color, i) => (
+                <input
+                  key={i}
+                  type="color"
+                  aria-label={`Colour ${i + 1}`}
+                  value={color}
+                  onChange={(event) =>
+                    update({ colors: colors.map((c, j) => (j === i ? event.target.value : c)) })
+                  }
+                />
+              ))}
+            </div>
+          </div>
+          <div className="workspace-video-actions">
+            <Button
+              icon={IconSet.SHUFFLE}
+              text="Randomize"
+              tooltip="Another variation of it"
+              onClick={() =>
+                choose({ ...backdrop, seed: Math.floor(Math.random() * BACKDROP_NUMBERS.seed.max) })
+              }
             />
-            <Slider
-              label="Softness"
-              value={backdrop.blur ?? 1}
-              min={0}
-              max={2}
-              step={0.05}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={(blur) => update({ blur })}
-            />
-            <Slider
-              label={COUNT_LABEL[backdrop.kind]}
-              value={backdrop.count ?? DEFAULT_COUNT[backdrop.kind]}
-              min={2}
-              max={12}
-              step={1}
-              format={(v) => String(Math.round(v))}
-              onChange={(count) => update({ count: Math.round(count) })}
-            />
-            <Slider
-              label="Scale"
-              value={backdrop.scale ?? 1}
-              min={0.3}
-              max={2.5}
-              step={0.05}
-              format={(v) => `${v.toFixed(2)}×`}
-              onChange={(scale) => update({ scale })}
-            />
-            <Slider
-              label={SPREAD_LABEL[backdrop.kind]}
-              value={backdrop.spread ?? 1}
-              min={0}
-              max={2}
-              step={0.05}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={(spread) => update({ spread })}
-            />
-            <Slider
-              label="Angle"
-              value={backdrop.angle ?? 0}
-              min={-180}
-              max={180}
-              step={5}
-              format={(v) => `${Math.round(v)}°`}
-              onChange={(angle) => update({ angle: Math.round(angle) })}
-            />
-            <Slider
-              label="Grain"
-              value={backdrop.grain ?? 0.45}
-              min={0}
-              max={1}
-              step={0.05}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={(grain) => update({ grain })}
+            <Button
+              icon={IconSet.RELOAD}
+              text="Reset"
+              tooltip="The colours and sliders as they were at first"
+              onClick={() => choose({ kind: backdrop.kind, palette: backdrop.palette })}
             />
           </div>
-        )}
+        </div>
+        <div className="workspace-backdrop-shape">
+          <div className="workspace-backdrop-sliders">
+            {slider('intensity', 'Intensity', 'How bright it is', 0.05, percent)}
+            {slider('speed', 'Speed', 'How fast it moves', 0.1, (v) => `${v.toFixed(1)}×`)}
+            {slider('blur', 'Softness', 'How soft its edges are', 0.05, percent)}
+            {slider('count', countName, `How many ${countName.toLowerCase()}`, 1, String)}
+            {slider('scale', 'Scale', 'How large it is', 0.05, (v) => `${v.toFixed(2)}×`)}
+            {slider('spread', spread.name, spread.hint, 0.05, percent)}
+            {slider('angle', 'Angle', 'How far it is turned', 5, (v) => `${v}°`)}
+            {slider('grain', 'Grain', 'Film grain over it', 0.05, percent)}
+          </div>
+          <div className="workspace-backdrop-preview">
+            <label
+              className="workspace-video-snap"
+              data-tooltip="Only the backdrop in the preview, as bright as it gets"
+            >
+              <input
+                type="checkbox"
+                checked={player.hideForeground}
+                onChange={(event) => player.setHideForeground(event.target.checked)}
+              />
+              Hide foreground
+            </label>
+            <label
+              className="workspace-video-snap"
+              data-tooltip="The backdrop moves in the preview while the video is paused"
+            >
+              <input
+                type="checkbox"
+                checked={player.animateBackdrop}
+                onChange={(event) => player.setAnimateBackdrop(event.target.checked)}
+              />
+              Run animation
+            </label>
+          </div>
+        </div>
       </div>
     );
   },
-);
-
-const Slider = ({
-  label,
-  value,
-  min,
-  max,
-  step,
-  format,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  format: (value: number) => string;
-  onChange: (value: number) => void;
-}) => (
-  <label className="workspace-backdrop-slider">
-    <span>{label}</span>
-    <input
-      type="range"
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(event) => onChange(Number(event.target.value))}
-    />
-    <output>{format(value)}</output>
-  </label>
 );

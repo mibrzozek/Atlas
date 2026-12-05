@@ -243,6 +243,15 @@ function spotlightHalo(
 }
 
 /**
+ * When the parts of a spotlight end, as parts of its length: the grid back from the hero before (only of
+ * one that comes after another), the sweep across it, and the hero swelling; then it is alone
+ */
+export const spotlightPhases = (isChained: boolean) =>
+  isChained
+    ? { emergeEnd: 0.24, sweepEnd: 0.66, swellEnd: 0.84 }
+    : { emergeEnd: 0, sweepEnd: 0.56, swellEnd: 0.8 };
+
+/**
  * Spatial "Spotify Wrapped" spotlight wave across a grid of tiles:
  *  - When `from` is set, starts with Phase 0 (0..0.24): re-emerges the dim grid around `from` in
  *    lockstep with the camera zooming back out from the previous hero.
@@ -320,9 +329,7 @@ function spotlightAt(
   const u = Math.min(1, Math.max(0, into / length));
 
   const hasFrom = fromBox !== undefined;
-  const emergeEnd = hasFrom ? 0.24 : 0;
-  const sweepEnd = hasFrom ? 0.66 : 0.56;
-  const swellEnd = hasFrom ? 0.84 : 0.8;
+  const { emergeEnd, sweepEnd, swellEnd } = spotlightPhases(hasFrom);
 
   // Phase 0 (chained only): Re-emerge grid around previous hero as camera zooms back out & re-crops it
   if (hasFrom && u <= emergeEnd) {

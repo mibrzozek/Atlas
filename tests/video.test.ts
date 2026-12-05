@@ -1,4 +1,9 @@
-import { backdropBloomAt } from 'common/video-backdrop';
+import {
+  backdropBloomAt,
+  backdropFromRow,
+  backdropNumber,
+  resolvedBackdropColors,
+} from 'common/video-backdrop';
 import {
   blockAt,
   CameraStop,
@@ -801,6 +806,25 @@ describe('lock shot to layer', () => {
     };
     const stored = videoFromRow(JSON.parse(JSON.stringify(withBackdrop)))!;
     expect(stored.backdrop).toEqual(withBackdrop.backdrop);
+  });
+
+  it('keeps a stored backdrop within its limits, and gives every colour as a colour field takes it', () => {
+    expect(backdropFromRow(undefined)).toBeUndefined();
+    expect(backdropFromRow({ kind: 'stripes' })).toBeUndefined();
+    const stored = backdropFromRow({
+      kind: 'topo',
+      speed: 99,
+      count: 3.4,
+      colors: ['#abc'],
+      blur: 'x',
+    });
+    expect(stored).toEqual({ kind: 'topo', speed: 4, count: 3 });
+    expect(backdropNumber({ kind: 'topo' }, 'count')).toBe(9);
+    expect(backdropNumber({ kind: 'aurora' }, 'count')).toBe(6);
+    expect(backdropNumber({ kind: 'mesh', grain: 0 }, 'grain')).toBe(0);
+    expect(
+      resolvedBackdropColors({ kind: 'mesh', baseColor: '#0f8', colors: ['#abc', '#112233'] }),
+    ).toEqual({ baseColor: '#00ff88', colors: ['#aabbcc', '#112233'] });
   });
 
   it('smoothly uncrops a square spotlight hero symmetrically to its full frame and holds it uncropped', () => {

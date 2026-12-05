@@ -119,14 +119,12 @@ const CutToTheBeat = observer(({ workspace }: { workspace: ClientWorkspace }) =>
   const hasPhotos = workspace.fileIds.length > 0;
   return (
     <div className="workspace-video-row">
-      <label>
-        <span>Cut to the beat</span>
-        <Choices
-          options={EDIT_STYLES.map((s) => ({ value: s.style, name: s.name, detail: s.detail }))}
-          value={style}
-          onChange={setStyle}
-        />
-      </label>
+      <Choices
+        label="Cut to the beat"
+        options={EDIT_STYLES.map((s) => ({ value: s.style, name: s.name, detail: s.detail }))}
+        value={style}
+        onChange={setStyle}
+      />
       <div className="workspace-video-actions">
         <Button
           icon={IconSet.SHUFFLE}
@@ -270,29 +268,37 @@ const Percent = ({
   </>
 );
 
-/** Choices as a row of buttons, the chosen one pressed */
-function Choices<T extends string>({
+/**
+ * Choices as a row of buttons beside their label, the chosen one pressed. No `<label>`: a click on the text
+ * of one presses the first button in it
+ */
+export function Choices<T extends string>({
+  label,
   options,
   value,
   onChange,
 }: {
+  label: string;
   options: readonly { value: T; name: string; detail?: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="workspace-video-choices" role="radiogroup">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          role="radio"
-          aria-checked={option.value === value}
-          data-tooltip={option.detail}
-          onClick={() => onChange(option.value)}
-        >
-          {option.name}
-        </button>
-      ))}
+    <div className="workspace-video-field">
+      <span>{label}</span>
+      <div className="workspace-video-choices" role="radiogroup" aria-label={label}>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            role="radio"
+            aria-checked={option.value === value}
+            data-tooltip={option.detail}
+            onClick={() => onChange(option.value)}
+          >
+            {option.name}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -351,14 +357,12 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
         </label>
       );
       const whileThere = (
-        <label>
-          <span>While there</span>
-          <Choices
-            options={STAYS.map((s) => ({ value: s.stay, name: s.name, detail: s.detail }))}
-            value={stop.stay}
-            onChange={(stay) => change({ stay })}
-          />
-        </label>
+        <Choices
+          label="While there"
+          options={STAYS.map((s) => ({ value: s.stay, name: s.name, detail: s.detail }))}
+          value={stop.stay}
+          onChange={(stay) => change({ stay })}
+        />
       );
       // Where the shot is: its top left corner on the workspace
       const place = (
@@ -486,18 +490,16 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
       return (
         <div className="workspace-video-settings">
           <div className="workspace-video-row">
-            <label>
-              <span>Getting there</span>
-              <Choices
-                options={ARRIVALS.map((a) => ({
-                  value: a.arrival,
-                  name: a.name,
-                  detail: a.detail,
-                }))}
-                value={stop.arrival}
-                onChange={(arrival) => change({ arrival })}
-              />
-            </label>
+            <Choices
+              label="Getting there"
+              options={ARRIVALS.map((a) => ({
+                value: a.arrival,
+                name: a.name,
+                detail: a.detail,
+              }))}
+              value={stop.arrival}
+              onChange={(arrival) => change({ arrival })}
+            />
             {(stop.arrival === 'glide' || stop.arrival === 'whip') && (
               <label>
                 <span>Taking</span>
@@ -918,26 +920,24 @@ export const ExportSettings = observer(({ workspace }: { workspace: ClientWorksp
         />
       )}
       <div className="workspace-video-row">
-        <label>
-          <span>Size</span>
-          <Choices
-            options={[
-              {
-                value: 'phone',
-                name: 'Phone (≤ 26 MB)',
-                detail: '720p, capped under 26 MB for viewing in the Claude phone app',
-              },
-              {
-                value: 'phone-full',
-                name: 'Phone (Full Reel)',
-                detail: 'Full 1080p reel quality, uncapped — saves directly to Desktop',
-              },
-              { value: 'full', name: 'Full', detail: 'The size of the video, uncapped' },
-            ]}
-            value={size}
-            onChange={setSize}
-          />
-        </label>
+        <Choices
+          label="Size"
+          options={[
+            {
+              value: 'phone',
+              name: 'Phone (≤ 26 MB)',
+              detail: '720p, capped under 26 MB for viewing in the Claude phone app',
+            },
+            {
+              value: 'phone-full',
+              name: 'Phone (Full Reel)',
+              detail: 'Full 1080p reel quality, uncapped — saves directly to Desktop',
+            },
+            { value: 'full', name: 'Full', detail: 'The size of the video, uncapped' },
+          ]}
+          value={size}
+          onChange={setSize}
+        />
         <p className="workspace-video-hint">
           {output.width} × {output.height}, {video.fps} frames a second, {formatTime(length)} long
           {video.music !== undefined ? ', with its music' : ''}. How far saving got shows at the

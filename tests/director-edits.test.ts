@@ -9,6 +9,7 @@ import {
   motionSpanInfo,
   numbered,
   numberOf,
+  parseBackdrop,
   parseBatchSteps,
   pixelDiff,
   Places,
@@ -245,6 +246,20 @@ describe('the Director edits', () => {
       expect(() => parseBatchSteps([[method, 'ws1']])).toThrow('not inside batch');
     }
     expect(() => parseBatchSteps([123])).toThrow('Step 1');
+  });
+
+  it('reads a backdrop, and says what is wrong with one', () => {
+    expect(parseBackdrop(null)).toBeNull();
+    expect(parseBackdrop('mesh')).toEqual({ kind: 'mesh' });
+    const whole = { kind: 'aurora', palette: 'holo', colors: ['#abc', '#112233'], angle: 12.4 };
+    expect(parseBackdrop(whole)).toEqual({ ...whole, angle: 12 });
+    expect(() => parseBackdrop('stripes')).toThrow('backdrop.kind');
+    expect(() => parseBackdrop(['aurora'])).toThrow('JSON object');
+    expect(() => parseBackdrop({ kind: 'aurora', palette: 'mud' })).toThrow('backdrop.palette');
+    expect(() => parseBackdrop({ kind: 'aurora', baseColor: 'red' })).toThrow('backdrop.baseColor');
+    expect(() => parseBackdrop({ kind: 'aurora', colors: ['#abc', 'red'] })).toThrow('colors');
+    expect(() => parseBackdrop({ kind: 'aurora', grain: 2 })).toThrow('from 0 to 1');
+    expect(() => parseBackdrop({ kind: 'aurora', sparkle: 2 })).toThrow('no sparkle');
   });
 
   it('identifies relay bridges, suppresses beat noise for them, and pairs cut/loop seams', () => {
