@@ -530,6 +530,7 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
 const TOPO_CELLS = 112;
 const TOPO_STRIDE = TOPO_CELLS + 1;
 const topoField = new Float32Array(TOPO_STRIDE * TOPO_STRIDE);
+let topoCacheKey = '';
 
 /** Deterministic 2D gradient noise (Perlin-style with C2 quintic fade) for genuine topographic fBm */
 function gradNoise2D(x: number, y: number, seedInt: number): number {
@@ -845,49 +846,45 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
   const minSide = Math.min(width, height);
   const { D, R } = enterRotatedSquare(context, width, height, angle);
 
-  // 1. Evaluate true 3-octave domain-warped Perlin fBm heightfield on [-1, 1] × [-1, 1]
-  // Uses fixed analytical normalization (never per-frame min/max) and band-limited octave 3 so
-  // even at min scale (0.3) the contours glide with zero jitter or grid-aliasing pops.
+  // 1. Evaluate fixed 3-octave domain-warped Perlin fBm geography (cached when scale/spread/seed match)
   const seedInt = Math.round(seed) * 13 + 7;
-  const freq = 1.42 / Math.pow(scale, 0.45);
-  const driftX = t * 0.048;
-  const driftY = -t * 0.036;
-  const warpStrength = (0.48 * spread) / Math.pow(Math.max(0.5, freq / 1.42), 0.35);
-  const nyquistDamp = clamp(1 - (freq - 1.55) * 0.68, 0, 1);
-  const detail = clamp((0.4 + 0.55 * spread) * nyquistDamp, 0, 1.4);
-  const warpT1 = t * 0.13;
-  const warpT2 = -t * 0.1;
+  const cacheKey = `${seedInt}|${scale.toFixed(4)}|${spread.toFixed(4)}`;
+  if (topoCacheKey !== cacheKey) {
+    topoCacheKey = cacheKey;
+    const freq = 1.42 / Math.pow(scale, 0.45);
+    const warpStrength = (0.48 * spread) / Math.pow(Math.max(0.5, freq / 1.42), 0.35);
+    const nyquistDamp = clamp(1 - (freq - 1.55) * 0.68, 0, 1);
+    const detail = clamp((0.4 + 0.55 * spread) * nyquistDamp, 0, 1.4);
 
-  for (let j = 0; j <= TOPO_CELLS; j++) {
-    const ny = -1 + (2 * j) / TOPO_CELLS;
-    const rowOffset = j * TOPO_STRIDE;
-    for (let i = 0; i <= TOPO_CELLS; i++) {
-      const nx = -1 + (2 * i) / TOPO_CELLS;
-      const sx = nx * freq + driftX;
-      const sy = ny * freq + driftY;
-      // Two-layer organic domain warp that slowly breathes & flows over time
-      const qx =
-        gradNoise2D(sx * 0.72 + 3.1 + warpT1, sy * 0.72 + 7.4 - warpT2, seedInt + 101) *
-        warpStrength;
-      const qy =
-        gradNoise2D(sx * 0.72 + 11.8 - warpT2, sy * 0.72 + 2.6 + warpT1, seedInt + 211) *
-        warpStrength;
-      const rx =
-        gradNoise2D((sx + qx) * 1.15 + 5.7 - warpT1 * 0.7, (sy + qy) * 1.15 + 1.9, seedInt + 307) *
-        (warpStrength * 0.35);
-      const ry =
-        gradNoise2D((sx + qx) * 1.15 + 2.3, (sy + qy) * 1.15 + 8.4 + warpT2 * 0.7, seedInt + 401) *
-        (warpStrength * 0.35);
-      let h = fbmTopo(sx + qx + rx, sy + qy + ry, seedInt, detail);
-      // Gentle center valley depression for clean foreground readability
-      const centerDistSq = nx * nx * 1.15 + ny * ny * 1.85;
-      h -= 0.12 * Math.exp(-centerDistSq * 2.2);
-      // Fixed analytical mapping into [0, 1] so contour levels stay 100% locked with zero frame jitter
-      topoField[rowOffset + i] = clamp(h * 0.74 + 0.54, 0, 1);
+    for (let j = 0; j <= TOPO_CELLS; j++) {
+      const ny = -1 + (2 * j) / TOPO_CELLS;
+      const rowOffset = j * TOPO_STRIDE;
+      for (let i = 0; i <= TOPO_CELLS; i++) {
+        const nx = -1 + (2 * i) / TOPO_CELLS;
+        const sx = nx * freq;
+        const sy = ny * freq;
+        const qx = gradNoise2D(sx * 0.72 + 3.1, sy * 0.72 + 7.4, seedInt + 101) * warpStrength;
+        const qy = gradNoise2D(sx * 0.72 + 11.8, sy * 0.72 + 2.6, seedInt + 211) * warpStrength;
+        const rx =
+          gradNoise2D((sx + qx) * 1.15 + 5.7, (sy + qy) * 1.15 + 1.9, seedInt + 307) *
+          (warpStrength * 0.35);
+        const ry =
+          gradNoise2D((sx + qx) * 1.15 + 2.3, (sy + qy) * 1.15 + 8.4, seedInt + 401) *
+          (warpStrength * 0.35);
+        let h = fbmTopo(sx + qx + rx, sy + qy + ry, seedInt, detail);
+        // Gentle center valley depression for clean foreground readability
+        const centerDistSq = nx * nx * 1.15 + ny * ny * 1.85;
+        h -= 0.12 * Math.exp(-centerDistSq * 2.2);
+        topoField[rowOffset + i] = clamp(h * 0.74 + 0.54, 0, 1);
+      }
     }
   }
 
   const glowStrength = clamp((0.55 + 0.45 * bloom) * intensity * (1 + 0.15 * kick), 0, 1.45);
+  // Smooth Z-altitude LIDAR scanner oscillating up & down the real geography (0.29..0.77)
+  const scanZ = 0.53 + 0.24 * Math.sin(t * 0.45);
+  // Continuous Z-level contour scrolling phase in [0, 1) (elevation slices glide smoothly through Z)
+  const zPhase = (((t * 0.28) % 1) + 1) % 1;
 
   // Build an iridescent full-palette spectral gradient across the rotated square (Spotify Wrapped feel)
   const makeSpectralGradient = (ctx: BackdropContext, alpha: number) => {
@@ -917,18 +914,17 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
     context.globalCompositeOperation = 'screen';
   }
 
-  // Luminous spectral ridge ribbons riding the exact mid-to-upper topographic elevation contours
+  // Luminous altitude scanner bands riding `scanZ` smoothly up and down the mountain slopes
   glowCtx.lineCap = 'round';
   glowCtx.lineJoin = 'round';
-  const ridgeBands: Array<{ level: number; width: number; alpha: number; colorU: number }> = [
-    { level: 0.44, width: minSide * 0.064, alpha: 0.42, colorU: 0.15 },
-    { level: 0.56, width: minSide * 0.052, alpha: 0.62, colorU: 0.5 },
-    { level: 0.68, width: minSide * 0.03, alpha: 0.54, colorU: 0.82 },
+  const scanBands: Array<{ level: number; width: number; alpha: number }> = [
+    { level: clamp(scanZ - 0.075, 0.16, 0.92), width: minSide * 0.056, alpha: 0.36 },
+    { level: clamp(scanZ, 0.16, 0.92), width: minSide * 0.048, alpha: 0.74 },
+    { level: clamp(scanZ + 0.075, 0.16, 0.92), width: minSide * 0.028, alpha: 0.44 },
   ];
-  for (const band of ridgeBands) {
+  for (const band of scanBands) {
     glowCtx.beginPath();
     traceContourLevel(glowCtx, topoField, TOPO_CELLS, R, band.level);
-    // Blend spectral gradient across the terrain so every ridge shimmers across the full palette
     glowCtx.strokeStyle = makeSpectralGradient(glowCtx, clamp(band.alpha * glowStrength, 0, 0.96));
     glowCtx.lineWidth = band.width;
     glowCtx.stroke();
@@ -969,34 +965,39 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
   context.lineCap = 'round';
   context.lineJoin = 'round';
 
-  const lineCount = Math.round(count) + 5; // count 2..12 -> 7..17 topographic elevation levels
-  const minLevel = 0.22;
+  const lineCount = Math.round(count) + 5; // count 2..12 -> 7..17 topographic elevation slices
+  const minLevel = 0.18;
   const maxLevel = 0.92;
+  const levelSpan = maxLevel - minLevel;
   const baseLineAlpha = clamp((0.46 + 0.46 * bloom) * intensity * (1 + 0.12 * kick), 0, 1);
   const coreWidth = Math.max(1.25, minSide * 0.00145);
 
   for (let l = 0; l < lineCount; l++) {
-    const frac = l / Math.max(1, lineCount - 1);
-    const level = lerp(minLevel, maxLevel, frac);
-    // Mid-to-upper slopes glow brightest; deep valleys & tiny summit caps fade softly
-    const ridgeWeight = Math.exp(-Math.pow((level - 0.56) / 0.28, 2));
-    const alpha = clamp(baseLineAlpha * (0.34 + 0.62 * ridgeWeight), 0, 0.95);
-    const isIndexContour = l % 4 === 0;
-    const widthMult = (isIndexContour ? 1.28 : 0.92) * (0.88 + 0.28 * ridgeWeight);
+    // Scroll elevation slices continuously through Z; fade smoothly at minLevel/maxLevel (zero popping)
+    const frac = (l + zPhase) / lineCount;
+    const level = minLevel + frac * levelSpan;
+    const edgeFade = smoothstep(Math.min(frac * 6, (1 - frac) * 6));
+    // Contours nearest the moving Z-altitude scanner `scanZ` glow brightest
+    const scanFocus = Math.exp(-Math.pow((level - scanZ) / 0.16, 2));
+    const alpha = clamp(baseLineAlpha * edgeFade * (0.24 + 0.74 * scanFocus), 0, 0.96);
+    if (alpha <= 0.015) {
+      continue;
+    }
+    const widthMult = 0.85 + 0.55 * scanFocus;
 
     context.beginPath();
     traceContourLevel(context, topoField, TOPO_CELLS, R, level);
 
     // Pass 3a: Soft optical anti-aliasing halo (eliminates sub-pixel shimmer/aliasing on curves)
-    context.strokeStyle = makeSpectralGradient(context, alpha * 0.22);
+    context.strokeStyle = makeSpectralGradient(context, alpha * 0.24);
     context.lineWidth = coreWidth * widthMult * 2.3;
     context.stroke();
 
     // Pass 3b: Crisp luminous vector core tinted smoothly across the full palette
     context.strokeStyle =
       colors.length >= 3
-        ? makeSpectralGradient(context, alpha * 0.88)
-        : samplePaletteRgba(colors, frac, alpha * 0.88);
+        ? makeSpectralGradient(context, alpha * 0.9)
+        : samplePaletteRgba(colors, frac, alpha * 0.9);
     context.lineWidth = coreWidth * widthMult;
     context.stroke();
   }
