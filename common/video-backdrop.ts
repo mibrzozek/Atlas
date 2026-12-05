@@ -30,24 +30,24 @@ export const BACKDROP_PALETTE_DEFAULTS: Record<
   { baseColor: string; colors: readonly string[] }
 > = {
   wrapped: {
-    baseColor: '#111012',
-    colors: ['#ff344c', '#ff9e2c', '#68ff96', '#24d8ff', '#3a4dff'],
+    baseColor: '#141214',
+    colors: ['#ff3b52', '#ff9d2e', '#46f79c', '#1ee0ff', '#4b5cff'],
   },
   emerald: {
-    baseColor: '#05110e',
-    colors: ['#26e8a8', '#18c698', '#78ffd0', '#18a6c4', '#0e6c58'],
+    baseColor: '#04100d',
+    colors: ['#0fa878', '#22e8a4', '#8cffd8', '#1cc8e8', '#3cf598'],
   },
   coral: {
-    baseColor: '#16090b',
-    colors: ['#ff4a3e', '#ff9238', '#d42c66', '#ffd078', '#ff5c8a'],
+    baseColor: '#160a0d',
+    colors: ['#ff384c', '#ff8c32', '#ffd166', '#ff4d8d', '#ff6e54'],
   },
   lavender: {
-    baseColor: '#0e0918',
-    colors: ['#ff3a8a', '#b04eff', '#40e0ff', '#62ffb6', '#7460ff'],
+    baseColor: '#0d0818',
+    colors: ['#ff3898', '#a84dff', '#3ae2ff', '#5cffc4', '#6b5cff'],
   },
   holo: {
-    baseColor: '#0e1018',
-    colors: ['#5ef2ff', '#ff70d8', '#94ffa8', '#8e7eff', '#ffd278'],
+    baseColor: '#0c0f18',
+    colors: ['#3ef0ff', '#ff64d4', '#6effa8', '#8a78ff', '#ffd06b'],
   },
 };
 
@@ -524,9 +524,64 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
 }
 
 /** Cached heightfield buffer for Marching Squares topographic contours (zero GC per frame) */
-const TOPO_CELLS = 104;
+const TOPO_CELLS = 112;
 const TOPO_STRIDE = TOPO_CELLS + 1;
 const topoField = new Float32Array(TOPO_STRIDE * TOPO_STRIDE);
+
+/** Deterministic 2D gradient noise (Perlin-style with C2 quintic fade) for genuine topographic fBm */
+function gradNoise2D(x: number, y: number, seedInt: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  // C2 quintic fade: 6t^5 - 15t^4 + 10t^3 (zero second-derivative discontinuities at grid lines)
+  const u = xf * xf * xf * (xf * (xf * 6 - 15) + 10);
+  const v = yf * yf * yf * (yf * (yf * 6 - 15) + 10);
+
+  const dotGrid = (gx: number, gy: number, dx: number, dy: number): number => {
+    let h = Math.imul(gx, 374761393) + Math.imul(gy, 668265263) + Math.imul(seedInt, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h = h ^ (h >>> 16);
+    const angle = ((h & 255) / 256) * Math.PI * 2;
+    return Math.cos(angle) * dx + Math.sin(angle) * dy;
+  };
+
+  const n00 = dotGrid(xi, yi, xf, yf);
+  const n10 = dotGrid(xi + 1, yi, xf - 1, yf);
+  const n01 = dotGrid(xi, yi + 1, xf, yf - 1);
+  const n11 = dotGrid(xi + 1, yi + 1, xf - 1, yf - 1);
+
+  return lerp(lerp(n00, n10, u), lerp(n01, n11, u), v);
+}
+
+/** 3-octave fractal Brownian motion (fBm) in ~[-0.85, 0.85] for natural cartographic ridges & saddles */
+function fbmTopo(x: number, y: number, seedInt: number, detail: number): number {
+  const o1 = gradNoise2D(x, y, seedInt);
+  const o2 = gradNoise2D(x * 2.03 + 5.2, y * 2.03 + 1.3, seedInt + 17) * 0.46;
+  const o3 = gradNoise2D(x * 4.07 + 9.7, y * 4.07 + 4.1, seedInt + 41) * (0.16 * detail);
+  return o1 * 0.62 + o2 * 0.38 + o3;
+}
+
+/** Smoothly samples a hex colour at `u` (0..1) across a multi-stop palette */
+function samplePaletteRgba(colors: readonly string[], u: number, alpha: number): string {
+  const n = colors.length;
+  if (n === 0) {
+    return `rgba(255, 255, 255, ${clamp(alpha, 0, 1).toFixed(3)})`;
+  }
+  if (n === 1) {
+    return hexToRgba(colors[0], alpha);
+  }
+  const scaled = clamp(u, 0, 1) * (n - 1);
+  const i0 = Math.floor(scaled);
+  const i1 = Math.min(n - 1, i0 + 1);
+  const f = scaled - i0;
+  const c0 = parseInt(colors[i0].slice(1), 16);
+  const c1 = parseInt(colors[i1].slice(1), 16);
+  const r = Math.round(lerp((c0 >> 16) & 255, (c1 >> 16) & 255, f));
+  const g = Math.round(lerp((c0 >> 8) & 255, (c1 >> 8) & 255, f));
+  const b = Math.round(lerp(c0 & 255, c1 & 255, f));
+  return `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0, 1).toFixed(3)})`;
+}
 
 /**
  * Traces all Marching Squares contours for a single iso-level `level`, stitches adjacent cell
@@ -669,7 +724,8 @@ function traceContourLevel(
   const visited = new Set<number>();
   const drawChain = (chain: number[], closed: boolean) => {
     const n = chain.length;
-    if (n < 2) {
+    // Skip microscopic 2-4 edge sub-cell dust specks on tiny noise peaks
+    if (n < 2 || (closed && n < 5)) {
       return;
     }
     const xs = new Float64Array(n);
@@ -678,11 +734,11 @@ function traceContourLevel(
       xs[k] = edgeX.get(chain[k]) ?? 0;
       ys[k] = edgeY.get(chain[k]) ?? 0;
     }
-    // 2 gentle [0.25, 0.5, 0.25] relaxation passes remove any sub-cell grid aliasing
+    // 3 gentle [0.25, 0.5, 0.25] relaxation passes remove any sub-cell grid aliasing
     if (n >= 3) {
       const rx = new Float64Array(n);
       const ry = new Float64Array(n);
-      for (let pass = 0; pass < 2; pass++) {
+      for (let pass = 0; pass < 3; pass++) {
         for (let k = 0; k < n; k++) {
           if (!closed && (k === 0 || k === n - 1)) {
             rx[k] = xs[k];
@@ -773,10 +829,10 @@ function traceContourLevel(
 }
 
 /**
- * Animated luminous topographic contour map in a full circumscribed rotated square:
- * true 2D organic heightfield with two opposing tilted mountain peaks, a clean dark central valley,
- * bioluminescent glowing ridge illumination along the valley slopes, and razor-sharp Marching Squares
- * closed concentric contour isolines.
+ * Animated true topographic contour map in a full circumscribed rotated square:
+ * 3-octave domain-warped C2 Perlin fBm terrain (real peaks, saddle passes, ridges, and meandering
+ * valleys), iridescent Spotify Wrapped–grade spectral ridge lighting, and optical two-pass
+ * anti-aliased C1 quadratic Bézier contour isolines.
  */
 function drawTopo(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
@@ -787,75 +843,61 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
   const minSide = Math.min(width, height);
   const { D, R } = enterRotatedSquare(context, width, height, angle);
 
-  // 1. Evaluate 2D organic terrain heightfield on [-1, 1] × [-1, 1]
-  // In a 9:16 portrait frame, visible y spans ±0.87 and x spans ±0.49 of the circumscribed square.
-  // Push the two opposing tilted peaks into upper-left & lower-right so a clean dark diagonal valley
-  // frames center text and hero photos.
-  const p1x = -0.16 + 0.045 * Math.sin(t * 0.24 + seed);
-  const p1y = -0.66 + 0.035 * Math.cos(t * 0.21 + seed * 0.7);
-  const p2x = 0.18 + 0.045 * Math.cos(t * 0.22 + seed * 1.1);
-  const p2y = 0.68 + 0.035 * Math.sin(t * 0.19 + seed);
+  // 1. Evaluate true 3-octave domain-warped Perlin fBm heightfield on [-1, 1] × [-1, 1]
+  // Produces authentic cartographic topography: irregular peaks, saddles, figure-8 merges, and valleys.
+  const seedInt = Math.round(seed) * 13 + 7;
+  const freq = 1.65 / Math.pow(scale, 0.65);
+  const driftX = t * 0.085;
+  const driftY = -t * 0.062;
+  const warpStrength = 0.42 * spread;
+  const detail = clamp(0.45 + 0.55 * spread, 0.2, 1.6);
 
-  // Tilt peaks along the diagonal for editorial cartographic flow
-  const cosA = Math.cos(-0.46);
-  const sinA = Math.sin(-0.46);
-  const peakRadius = 0.34 * Math.pow(scale, 0.55);
-  const inv2r2 = 1 / (2 * peakRadius * peakRadius);
-  const warpAmp = 0.165 * spread;
-  const warpFine = 0.048 * spread;
-
+  let minH = Infinity;
+  let maxH = -Infinity;
   for (let j = 0; j <= TOPO_CELLS; j++) {
     const ny = -1 + (2 * j) / TOPO_CELLS;
     const rowOffset = j * TOPO_STRIDE;
     for (let i = 0; i <= TOPO_CELLS; i++) {
       const nx = -1 + (2 * i) / TOPO_CELLS;
-      // Two-octave domain-warped organic coordinates: creates authentic rocky lobes & flowing S-bends
-      const wx =
-        nx +
-        warpAmp *
-          (Math.sin(ny * 2.8 + t * 0.24 + seed) * 0.58 +
-            Math.cos((nx + ny) * 2.1 - t * 0.17 + seed * 1.3) * 0.42) +
-        warpFine * Math.sin(ny * 5.7 - nx * 3.4 + t * 0.31 + seed * 0.5);
-      const wy =
-        ny +
-        warpAmp *
-          (Math.cos(nx * 2.6 - t * 0.21 + seed * 0.8) * 0.58 +
-            Math.sin((nx - ny) * 2.3 + t * 0.19 + seed) * 0.42) +
-        warpFine * Math.cos(nx * 5.3 + ny * 3.9 - t * 0.27 + seed * 1.1);
-
-      // Peak 1 (upper-left) in tilted local coords
-      const dx1 = wx - p1x;
-      const dy1 = wy - p1y;
-      const u1 = dx1 * cosA - dy1 * sinA;
-      const v1 = (dx1 * sinA + dy1 * cosA) * 1.36;
-      const h1 = Math.exp(-(u1 * u1 + v1 * v1) * inv2r2);
-
-      // Peak 2 (lower-right) in tilted local coords
-      const dx2 = wx - p2x;
-      const dy2 = wy - p2y;
-      const u2 = dx2 * cosA - dy2 * sinA;
-      const v2 = (dx2 * sinA + dy2 * cosA) * 1.3;
-      const h2 = Math.exp(-(u2 * u2 + v2 * v2) * inv2r2);
-
-      // Subtle asymmetric terrain shelf undulation
-      const ripple =
-        0.026 *
-        spread *
-        Math.sin(wx * 4.8 - wy * 3.2 + t * 0.28 + seed) *
-        Math.cos(wx * 2.4 + wy * 4.1 - t * 0.19);
-
-      topoField[rowOffset + i] = clamp(Math.max(h1, h2) + ripple, 0, 1);
+      const sx = nx * freq + driftX;
+      const sy = ny * freq + driftY;
+      // Domain warp via smooth C2 gradient noise for organic river-carved cartographic bends
+      const qx = gradNoise2D(sx * 0.85 + 3.1, sy * 0.85 + 7.4, seedInt + 101) * warpStrength;
+      const qy = gradNoise2D(sx * 0.85 + 11.8, sy * 0.85 + 2.6, seedInt + 211) * warpStrength;
+      let h = fbmTopo(sx + qx, sy + qy, seedInt, detail);
+      // Subtle center valley depression so foreground titles/photos sit over clean negative space
+      const centerDistSq = nx * nx * 1.2 + ny * ny * 1.9;
+      h -= 0.16 * Math.exp(-centerDistSq * 2.4);
+      topoField[rowOffset + i] = h;
+      if (h < minH) {
+        minH = h;
+      }
+      if (h > maxH) {
+        maxH = h;
+      }
     }
   }
+  // Normalize heightfield smoothly into [0, 1] so contour spacing stays consistent across seeds & scales
+  const span = Math.max(0.25, maxH - minH);
+  for (let k = 0; k < topoField.length; k++) {
+    topoField[k] = (topoField[k] - minH) / span;
+  }
 
-  const cPrimary = colors[0];
-  const cMid = colors[1 % colors.length] ?? cPrimary;
-  const cBright = colors[2 % colors.length] ?? cMid;
-  const glowStrength = clamp((0.52 + 0.48 * bloom) * intensity * (1 + 0.15 * kick), 0, 1.45);
+  const glowStrength = clamp((0.55 + 0.45 * bloom) * intensity * (1 + 0.15 * kick), 0, 1.45);
 
-  // 2. Directional bioluminescent ridge-light pass on quarter-res cached OffscreenCanvas
-  // Luminous glow blazes along the inner valley-facing slopes while outer corners stay moody & dark
-  const glowBlurPx = Math.round(minSide * 0.03 * Math.max(0.25, blur));
+  // Build an iridescent full-palette spectral gradient across the rotated square (Spotify Wrapped feel)
+  const makeSpectralGradient = (ctx: BackdropContext, alpha: number) => {
+    const grad = ctx.createLinearGradient(-R * 0.75, -R * 0.85, R * 0.75, R * 0.85);
+    const stops = Math.max(2, colors.length);
+    for (let s = 0; s < stops; s++) {
+      const u = s / (stops - 1);
+      grad.addColorStop(u, samplePaletteRgba(colors, u, alpha));
+    }
+    return grad;
+  };
+
+  // 2. Iridescent ridge-light & ambient wash pass on quarter-res cached OffscreenCanvas
+  const glowBlurPx = Math.round(minSide * 0.032 * Math.max(0.25, blur));
   const scratch = getAuroraScratch(D * 0.25);
   const glowCtx: BackdropContext = scratch !== null ? scratch.ctx : context;
   if (scratch !== null) {
@@ -871,43 +913,37 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
     context.globalCompositeOperation = 'screen';
   }
 
-  // Valley-facing atmospheric glow pools hugging the cliff edges (not flooding the dark center)
-  const drawRidgePool = (px: number, py: number, color: string, alpha: number) => {
+  // Luminous spectral ridge ribbons riding the exact mid-to-upper topographic elevation contours
+  glowCtx.lineCap = 'round';
+  glowCtx.lineJoin = 'round';
+  const ridgeBands: Array<{ level: number; width: number; alpha: number; colorU: number }> = [
+    { level: 0.44, width: minSide * 0.064, alpha: 0.42, colorU: 0.15 },
+    { level: 0.56, width: minSide * 0.052, alpha: 0.62, colorU: 0.5 },
+    { level: 0.68, width: minSide * 0.03, alpha: 0.54, colorU: 0.82 },
+  ];
+  for (const band of ridgeBands) {
+    glowCtx.beginPath();
+    traceContourLevel(glowCtx, topoField, TOPO_CELLS, R, band.level);
+    // Blend spectral gradient across the terrain so every ridge shimmers across the full palette
+    glowCtx.strokeStyle = makeSpectralGradient(glowCtx, clamp(band.alpha * glowStrength, 0, 0.96));
+    glowCtx.lineWidth = band.width;
+    glowCtx.stroke();
+  }
+
+  // Subtle warm-to-cool ambient edge pools framing the outer corners (like Spotify Wrapped)
+  const drawEdgePool = (px: number, py: number, colorU: number, alpha: number) => {
     const cx = px * R;
     const cy = py * R;
-    const rad = D * 0.34 * Math.pow(scale, 0.35);
-    const g = glowCtx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(12, rad));
-    g.addColorStop(0, hexToRgba(color, alpha));
-    g.addColorStop(0.55, hexToRgba(color, alpha * 0.32));
+    const rad = D * 0.42;
+    const g = glowCtx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    g.addColorStop(0, samplePaletteRgba(colors, colorU, alpha));
+    g.addColorStop(0.55, samplePaletteRgba(colors, (colorU + 0.25) % 1, alpha * 0.3));
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     glowCtx.fillStyle = g;
     glowCtx.fillRect(-R, -R, D, D);
   };
-  drawRidgePool(p1x + 0.22, p1y + 0.26, cPrimary, clamp(0.42 * glowStrength, 0, 0.92));
-  drawRidgePool(p2x - 0.22, p2y - 0.26, cMid, clamp(0.4 * glowStrength, 0, 0.92));
-
-  // Luminous ridge bands riding the exact valley-facing slopes (iso-levels 0.22, 0.33, 0.43)
-  // Using a diagonal linear gradient so the inner valley walls glow intensely while far edges stay dark
-  glowCtx.lineCap = 'round';
-  glowCtx.lineJoin = 'round';
-  const ridgeBands: Array<{ level: number; width: number; color: string; alpha: number }> = [
-    { level: 0.22, width: minSide * 0.068, color: cPrimary, alpha: 0.48 },
-    { level: 0.33, width: minSide * 0.048, color: cMid, alpha: 0.72 },
-    { level: 0.42, width: minSide * 0.022, color: cBright, alpha: 0.65 },
-  ];
-  for (const band of ridgeBands) {
-    const dirGrad = glowCtx.createLinearGradient(-R * 0.5, -R * 0.95, R * 0.5, R * 0.95);
-    dirGrad.addColorStop(0, hexToRgba(band.color, clamp(band.alpha * 0.22 * glowStrength, 0, 1)));
-    dirGrad.addColorStop(0.32, hexToRgba(band.color, clamp(band.alpha * glowStrength, 0, 0.98)));
-    dirGrad.addColorStop(0.5, hexToRgba(band.color, clamp(band.alpha * 0.15 * glowStrength, 0, 1)));
-    dirGrad.addColorStop(0.68, hexToRgba(band.color, clamp(band.alpha * glowStrength, 0, 0.98)));
-    dirGrad.addColorStop(1, hexToRgba(band.color, clamp(band.alpha * 0.22 * glowStrength, 0, 1)));
-    glowCtx.beginPath();
-    traceContourLevel(glowCtx, topoField, TOPO_CELLS, R, band.level);
-    glowCtx.strokeStyle = dirGrad;
-    glowCtx.lineWidth = band.width;
-    glowCtx.stroke();
-  }
+  drawEdgePool(-0.34, -0.58, 0.08, clamp(0.28 * glowStrength, 0, 0.8));
+  drawEdgePool(0.36, 0.56, 0.72, clamp(0.26 * glowStrength, 0, 0.8));
 
   if (scratch !== null) {
     scratch.ctx.filter = 'none';
@@ -922,30 +958,42 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
     context.restore();
   }
 
-  // 3. Razor-sharp vector cartography isolines (no blur: crisp illuminated silk contour rings)
+  // 3. Optical two-pass anti-aliased C1 quadratic Bézier contour isolines
+  // A soft 2.2× halo underneath a crisp 1.25× core eliminates sub-pixel diagonal stair-stepping
   context.save();
   context.globalCompositeOperation = 'screen';
   context.lineCap = 'round';
   context.lineJoin = 'round';
 
-  const lineCount = Math.round(count) + 5; // count 2..12 -> 7..17 nested contour rings
-  const minLevel = 0.16;
-  const maxLevel = 0.94;
-  const baseLineAlpha = clamp((0.42 + 0.48 * bloom) * intensity * (1 + 0.12 * kick), 0, 1);
-  const baseLineWidth = Math.max(0.9, minSide * 0.00115);
+  const lineCount = Math.round(count) + 5; // count 2..12 -> 7..17 topographic elevation levels
+  const minLevel = 0.22;
+  const maxLevel = 0.92;
+  const baseLineAlpha = clamp((0.46 + 0.46 * bloom) * intensity * (1 + 0.12 * kick), 0, 1);
+  const coreWidth = Math.max(1.25, minSide * 0.00145);
 
   for (let l = 0; l < lineCount; l++) {
     const frac = l / Math.max(1, lineCount - 1);
     const level = lerp(minLevel, maxLevel, frac);
-    // Mid-slope valley-edge rings glow brightest; inner summit & outer valley fade subtly
-    const ridgeWeight = Math.exp(-Math.pow((level - 0.36) / 0.25, 2));
+    // Mid-to-upper slopes glow brightest; deep valleys & tiny summit caps fade softly
+    const ridgeWeight = Math.exp(-Math.pow((level - 0.56) / 0.28, 2));
     const alpha = clamp(baseLineAlpha * (0.34 + 0.62 * ridgeWeight), 0, 0.95);
-    const color = level < 0.26 ? cMid : cBright;
+    const isIndexContour = l % 4 === 0;
+    const widthMult = (isIndexContour ? 1.28 : 0.92) * (0.88 + 0.28 * ridgeWeight);
 
     context.beginPath();
     traceContourLevel(context, topoField, TOPO_CELLS, R, level);
-    context.strokeStyle = hexToRgba(color, alpha);
-    context.lineWidth = baseLineWidth * (0.85 + 0.45 * ridgeWeight);
+
+    // Pass 3a: Soft optical anti-aliasing halo (eliminates sub-pixel shimmer/aliasing on curves)
+    context.strokeStyle = makeSpectralGradient(context, alpha * 0.22);
+    context.lineWidth = coreWidth * widthMult * 2.3;
+    context.stroke();
+
+    // Pass 3b: Crisp luminous vector core tinted smoothly across the full palette
+    context.strokeStyle =
+      colors.length >= 3
+        ? makeSpectralGradient(context, alpha * 0.88)
+        : samplePaletteRgba(colors, frac, alpha * 0.88);
+    context.lineWidth = coreWidth * widthMult;
     context.stroke();
   }
 
