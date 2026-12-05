@@ -884,7 +884,7 @@ export class ClientWorkspace {
   /**
    * Replaces workspace items, appends any new layer groups, and updates camera stops (and optionally
    * motions) as ONE atomic undoable change (used by multi-step Director builders like `zoomChain` and
-   * `spotlightGrid`).
+   * `spotlightGrid`). The video ends with its camera again: an end put by hand was one of the shots before.
    */
   @action.bound applySceneAndCamera(
     nextItems: WorkspaceItem[],
@@ -916,7 +916,7 @@ export class ClientWorkspace {
         ...(motions !== undefined ? { motions } : undefined),
         backdrop: nextBackdrop,
       },
-      video.end,
+      undefined,
     );
     this.store.saveSoon(this);
   }

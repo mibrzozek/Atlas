@@ -12,10 +12,10 @@
  * it, so they cannot differ.
  */
 
-import { Crop, cropFromRow, cropOf } from './crop';
+import { borderInsets, Crop, cropFromRow, cropOf } from './crop';
 import { backdropFromRow, VideoBackdrop } from './video-backdrop';
 import { isMotionKind, Motion, motionAt, MotionTransform, SpotlightBounds } from './video-motion';
-import type { Rect, Size, WorkspaceItem } from './workspace';
+import type { Rect, Size, WorkspaceImageItem, WorkspaceItem } from './workspace';
 
 /** The shapes a video is made in, for where it will be shown */
 export interface VideoFormat extends Size {
@@ -430,7 +430,7 @@ export function naturalEnd(video: VideoProject): number {
     return endOf(video.camera);
   }
   const motionsEnd = video.motions.reduce(
-    (end, motion) => Math.max(end, motion.start + motion.length),
+    (end, motion) => Math.max(end, motion.start + motion.length + (motion.hold ?? 0)),
     0,
   );
   return Math.max(endOf(video.layouts), motionsEnd);
@@ -500,7 +500,7 @@ export function stateAt(
   beats: readonly number[] = videoBeats(video),
 ): VideoState {
   const poses = layoutAt(video, items, time);
-  const imageItemById = new Map<string, Extract<WorkspaceItem, { kind: 'image' }>>();
+  const imageItemById = new Map<string, WorkspaceImageItem>();
   for (const item of items) {
     if (item.kind === 'image') {
       imageItemById.set(item.id, item);
@@ -513,29 +513,42 @@ export function stateAt(
     const m = motionAt(video.motions, id, time, beats, poses, spotlightBoundsCache);
     const object: PosedObject = { ...pose, ...m };
     object.opacity *= pose.opacity;
-    const uncrop = m.uncrop ?? 0;
-    if (uncrop > 1e-4) {
-      const imgItem = imageItemById.get(id);
-      if (imgItem !== undefined && imgItem.imageAspect > 0 && pose.width > 0 && pose.height > 0) {
-        const { imageAspect } = imgItem;
-        const currentAspect = pose.width / pose.height;
-        const fullW = imageAspect >= currentAspect ? pose.height * imageAspect : pose.width;
-        const fullH = imageAspect >= currentAspect ? pose.height : pose.width / imageAspect;
-        const u = Math.min(1, Math.max(0, uncrop));
-        const w = pose.width + (fullW - pose.width) * u;
-        const h = pose.height + (fullH - pose.height) * u;
-        const cx = pose.x + pose.width / 2;
-        const cy = pose.y + pose.height / 2;
-        object.x = cx - w / 2;
-        object.y = cy - h / 2;
-        object.width = w;
-        object.height = h;
-        object.crop = cropOf({ ...imgItem, width: w, height: h, crop: undefined });
-      }
+    const item = m.uncrop !== undefined ? imageItemById.get(id) : undefined;
+    if (item !== undefined) {
+      Object.assign(object, uncropped(item, pose, m.uncrop!));
     }
     objects.set(id, object);
   }
   return { frame: cameraAt(video, time), objects };
+}
+
+/**
+ * An image part of the way (0 to 1) from the part of its photo it shows to all of it, around the same middle:
+ * it grows out of its frame to the sides the photo goes on to, its border around it
+ */
+function uncropped(item: WorkspaceImageItem, pose: Pose, part: number): Pose {
+  const { imageAspect } = item;
+  const shape = pose.width / pose.height;
+  const whole: Pose = {
+    x: 0,
+    y: 0,
+    width: imageAspect >= shape ? pose.height * imageAspect : pose.width,
+    height: 0,
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+  };
+  const { width, crop = whole.crop! } = mix(pose, whole, part);
+  // As tall as what is shown of the photo makes it, so that it is never stretched on the way
+  const { topBottom, sides } = borderInsets(item);
+  const across = 1 - (2 * sides) / item.width;
+  const down = 1 - (2 * topBottom) / item.height;
+  const height = (width * across) / (imageAspect * (crop.width / crop.height)) / down;
+  return {
+    x: pose.x + (pose.width - width) / 2,
+    y: pose.y + (pose.height - height) / 2,
+    width,
+    height,
+    crop,
+  };
 }
 
 /** Where the camera is at a time: on the frame of the workspace when it has no stops */

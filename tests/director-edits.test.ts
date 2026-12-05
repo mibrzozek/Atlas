@@ -20,9 +20,11 @@ import {
   ShotFacts,
   shotFrame,
   shotSettings,
+  spotlightTimes,
   timelineWarnings,
   validateTag,
 } from '../src/frontend/director/edits';
+import { motionAt } from '../common/video-motion';
 
 // Three photos in a row and a title over them
 const places: Places = {
@@ -246,6 +248,43 @@ describe('the Director edits', () => {
       expect(() => parseBatchSteps([[method, 'ws1']])).toThrow('not inside batch');
     }
     expect(() => parseBatchSteps([123])).toThrow('Step 1');
+  });
+
+  it('never shows the whole grid between two heroes, at any tempo', () => {
+    const poses = new Map(
+      ['a', 'b', 'c', 'd', 'e'].map((id, i) => [id, { x: i * 140, y: 0, width: 100, height: 100 }]),
+    );
+    const heroes = ['a', 'b', 'c', 'd'];
+    for (let bpm = 60; bpm <= 180; bpm += 3) {
+      const beat = 60 / bpm;
+      for (const hold of [0, 4 * beat]) {
+        const times = spotlightTimes(heroes.length, 1.23, {
+          sweep: 4 * beat,
+          zoom: 2 * beat,
+          zoomOut: 2 * beat,
+          hold,
+        });
+        const motions = times.map(({ start, length, hold }, i) => ({
+          id: `m${i}`,
+          kind: 'spotlight' as const,
+          targets: [...poses.keys()],
+          focus: heroes[i],
+          ...(i > 0 ? { from: heroes[i - 1] } : undefined),
+          start,
+          length,
+          hold,
+          strength: 1,
+          speed: 1,
+          stagger: 0,
+        }));
+        // The frames around where each begins: the hero before is still alone
+        times.slice(1).forEach(({ start }) => {
+          for (let frame = Math.floor(start * 60) - 1; frame <= Math.ceil(start * 60); frame++) {
+            expect(motionAt(motions, 'e', frame / 60, [], poses).opacity).toBeLessThan(0.1);
+          }
+        });
+      }
+    }
   });
 
   it('reads a backdrop, and says what is wrong with one', () => {

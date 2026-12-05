@@ -36,7 +36,7 @@ import { BackdropKind, VideoBackdrop } from 'common/video-backdrop';
 import { bridgeEndFrame, planZoomChain, ZoomChainNode } from 'common/zoom-chain';
 import { generateId } from '../../api/id';
 import { photoPath } from 'common/photo-path';
-import { crestOf, isMotionKind, Motion } from 'common/video-motion';
+import { crestOf, groupOf, isMotionKind, Motion, MOTION_KINDS } from 'common/video-motion';
 import {
   boundsOf,
   frontZ,
@@ -96,8 +96,8 @@ import {
   ShotChanges,
   shotFrame,
   shotSettings,
+  spotlightTimes,
   timelineWarnings,
-  validateTag,
 } from './edits';
 import { soundPicture } from './soundPicture';
 
@@ -115,6 +115,11 @@ const MAX_CONTACT_PHOTOS = 32;
 const MAX_GAP = 400;
 /** The width of `photos`, the numbered picture of everything, in pixels */
 const PHOTOS_WIDTH = 960;
+/** What the layers `spotlightGrid` and `addCard` make are grouped as (a card with a tag: "Title Card: outro") */
+const SPOTLIGHT_GROUP = 'Spotlight Grid';
+const CARD_GROUP = 'Title Card';
+/** The shortest a hero is held for its captions to be read, in seconds */
+const MIN_CAPTION_HOLD = 0.5;
 /** Lanes as the edits name them */
 const LANES = { shot: 'camera', layout: 'layout', motion: 'motion' } as const;
 
@@ -282,6 +287,33 @@ export function installDirector(rootStore: RootStore): void {
     }
   };
   const tenths = (n: number) => Math.round(n * 10) / 10;
+
+  /** Scenes put beside what is there are only seen where no layout says what is seen, and where */
+  const refuseLayouts = (video: VideoProject) => {
+    if (video.layouts.length > 0) {
+      throw new Error(
+        'The video has layouts, which would not show it: remove them first (remove <id> layout 1 2...)',
+      );
+    }
+  };
+  /**
+   * What is on a workspace before a scene is built: with the shots kept (`append`) all of it, else without
+   * the captions and cards of the scenes before, whose shots go
+   */
+  const itemsToBuildOn = (workspace: ClientWorkspace, append: boolean): WorkspaceItem[] => {
+    const built = new Set(
+      workspace.layerGroups
+        .slice()
+        .filter(({ name }) => name === SPOTLIGHT_GROUP || name.startsWith(CARD_GROUP))
+        .map((group) => group.id),
+    );
+    return workspace.items
+      .slice()
+      .filter(
+        (item) =>
+          append || item.kind !== 'text' || item.groupId === undefined || !built.has(item.groupId),
+      );
+  };
 
   const commands: Record<string, (...args: any[]) => unknown> = {
     tags: () =>
@@ -2121,6 +2153,8 @@ export function installDirector(rootStore: RootStore): void {
         throw new Error('The workspace is locked');
       }
       const video = videoOf(workspace);
+      refuseLayouts(video);
+      const append = spec.append === true;
       const images = imagesOf(workspace);
       if (images.length < 2) {
         throw new Error('spotlightGrid needs at least 2 photos');
@@ -2188,6 +2222,12 @@ export function installDirector(rootStore: RootStore): void {
       const holdTime = numberOf(spec.holdTime ?? 1.6, 'holdTime', 0, 30);
       const heroRoom = numberOf(spec.heroRoom ?? 0.14, 'heroRoom', 0, 1);
       const strength = numberOf(spec.strength ?? 1, 'strength', 0, 2);
+      const hasCaptions = heroEntries.some((e) => e.rank || e.title || e.subtitle);
+      if (hasCaptions && holdTime < MIN_CAPTION_HOLD) {
+        throw new Error(
+          `Captions show while a hero is held: holdTime is at least ${MIN_CAPTION_HOLD} with them`,
+        );
+      }
 
       // Place Hero 1 in the exact center cell and space subsequent heroes across interior cells
       // so every hero is surrounded by neighbors and no two heroes collide while swelling
@@ -2252,9 +2292,21 @@ export function installDirector(rootStore: RootStore): void {
 
       // Offset clear of any non-participating items on the workspace
       const participating = new Set([...orderedIds, ...(bgId !== undefined ? [bgId] : [])]);
-      const restBounds = boundsOf(
-        workspace.items.slice().filter((item) => !participating.has(item.id)),
+      const filmed = images.flatMap((item, i) =>
+        participating.has(item.id) &&
+        video.camera.some((stop) => stop.lockToLayer === item.id || isMiddleIn(item, stop.frame))
+          ? [i + 1]
+          : [],
       );
+      if (append && filmed.length > 0) {
+        throw new Error(
+          `The shots already there show photos ${filmed.join(
+            ', ',
+          )}, which would be moved out of them: ` + 'use copies (copy <id> [photos])',
+        );
+      }
+      const items = itemsToBuildOn(workspace, append);
+      const restBounds = boundsOf(items.filter((item) => !participating.has(item.id)));
       const originX =
         restBounds !== undefined ? Math.round(restBounds.x + restBounds.width + 4000) : 0;
       const originY = restBounds !== undefined ? Math.round(restBounds.y) : 0;
@@ -2281,15 +2333,15 @@ export function installDirector(rootStore: RootStore): void {
       const gridFrame = frameAround(gridRect, aspect, 0.04);
 
       // Update items in memory: 1:1 square crop on grid tiles, heroes on top, optional background under all
-      const group: LayerGroup = { id: generateId(), name: 'Spotlight Grid', isLocked: true };
+      const group: LayerGroup = { id: generateId(), name: SPOTLIGHT_GROUP, isLocked: true };
       const oldGroups = new Set<string>();
-      for (const item of workspace.items.slice()) {
+      for (const item of items) {
         if (participating.has(item.id) && item.groupId !== undefined) {
           oldGroups.add(item.groupId);
         }
       }
 
-      let nextItems: WorkspaceItem[] = workspace.items.slice().map((item) => {
+      let nextItems: WorkspaceItem[] = items.map((item) => {
         const base =
           item.groupId !== undefined && oldGroups.has(item.groupId)
             ? { ...item, groupId: undefined }
@@ -2396,7 +2448,7 @@ export function installDirector(rootStore: RootStore): void {
             20,
             workspaceStore.measureText(line.text, line.size, captionFont, captionWeight),
           );
-          const textHeight = Math.ceil(line.size * 1.25);
+          const textHeight = Math.ceil(line.size * TEXT_LINE_HEIGHT);
           const textId = generateId();
           captionItems.push({
             id: textId,
@@ -2434,7 +2486,6 @@ export function installDirector(rootStore: RootStore): void {
         .reverse()
         .reduce((stack, itemId) => moveLayers(stack, new Set([itemId]), 0), nextItems);
 
-      const append = spec.append === true;
       const baseCamera = append ? video.camera : [];
       const baseMotions = append ? video.motions : [];
       const baseStart = append ? baseCamera.reduce((sum, stop) => sum + stop.length, 0) : 0;
@@ -2442,7 +2493,12 @@ export function installDirector(rootStore: RootStore): void {
       const round2 = (n: number) => Math.round(n * 100) / 100;
       const newShots: CameraStop[] = [];
       const newMotions: Motion[] = [];
-      let cursor = baseStart;
+      const times = spotlightTimes(heroIds.length, baseStart, {
+        sweep: sweepTime,
+        zoom: zoomTime,
+        zoomOut: zoomOutTime,
+        hold: holdTime,
+      });
 
       // Optional simultaneous entrance fade-in on all grid tiles (stagger: 0 so Hero 1 is never hidden)
       if (spec.entrance === true || (typeof spec.entrance === 'object' && spec.entrance !== null)) {
@@ -2463,14 +2519,12 @@ export function installDirector(rootStore: RootStore): void {
       heroIds.forEach((hid, i) => {
         const isFirst = i === 0;
         const heroFrame = frameAround(fullRectOf(hid), aspect, heroRoom);
-        const leadIn = isFirst ? 0 : zoomOutTime;
-        const gridShotLen = round2(leadIn + sweepTime);
-        const heroShotLen = round2(zoomTime + holdTime);
+        const { start, gridLength, heroLength, length, hold } = times[i];
 
         newShots.push({
           id: generateId(),
           frame: gridFrame,
-          length: gridShotLen,
+          length: gridLength,
           arrival: isFirst ? 'cut' : 'glide',
           arrivalTime: isFirst ? DEFAULT_ARRIVAL_TIME : zoomOutTime,
           stay: 'still',
@@ -2479,7 +2533,7 @@ export function installDirector(rootStore: RootStore): void {
         newShots.push({
           id: generateId(),
           frame: heroFrame,
-          length: heroShotLen,
+          length: heroLength,
           arrival: 'glide',
           arrivalTime: zoomTime,
           stay: 'still',
@@ -2487,57 +2541,37 @@ export function installDirector(rootStore: RootStore): void {
           lockToLayer: hid,
         });
 
-        const spotlightLen = round2(leadIn + sweepTime + zoomTime);
-        const exactHold =
-          holdTime > 0 ? Math.max(0, round2(gridShotLen + heroShotLen - spotlightLen)) : 0;
         newMotions.push({
           id: generateId(),
           kind: 'spotlight',
           targets: orderedIds,
           focus: hid,
           ...(isFirst ? undefined : { from: heroIds[i - 1] }),
-          ...(exactHold > 0 ? { hold: exactHold } : undefined),
-          start: round2(cursor),
-          length: spotlightLen,
+          ...(hold > 0 ? { hold } : undefined),
+          start,
+          length,
           strength,
           speed: 1,
           stagger: 0,
         });
 
-        if (holdTime > 0) {
-          const captionIds = captionIdsByHero.get(hid);
-          if (captionIds !== undefined && captionIds.length > 0) {
-            const capStart = round2(cursor + spotlightLen - 0.12);
-            const capLen = Math.max(0.4, round2(holdTime + 0.12));
-            newMotions.push(
-              {
-                id: generateId(),
-                kind: 'fade-in',
-                targets: captionIds,
-                start: capStart,
-                length: capLen,
-                strength: 1,
-                speed: 1.6,
-                stagger: 0.14,
-              },
-              {
-                id: generateId(),
-                kind: 'fade-out',
-                targets: captionIds,
-                start: capStart,
-                length: capLen,
-                strength: 1,
-                speed: 2.2,
-                stagger: 0,
-              },
-            );
-          }
+        const captionIds = captionIdsByHero.get(hid);
+        if (captionIds !== undefined) {
+          const shown = {
+            targets: captionIds,
+            start: round2(start + length - 0.12),
+            length: round2(hold + 0.12),
+            strength: 1,
+          };
+          newMotions.push(
+            { id: generateId(), kind: 'fade-in', ...shown, speed: 1.6, stagger: 0.14 },
+            { id: generateId(), kind: 'fade-out', ...shown, speed: 2.2, stagger: 0 },
+          );
         }
-
-        cursor = round2(cursor + gridShotLen + heroShotLen);
       });
 
-      const totalLen = round2(cursor - baseStart);
+      const last = times[times.length - 1];
+      const totalLen = round2(last.start + last.gridLength + last.heroLength - baseStart);
       workspace.applySceneAndCamera(
         nextItems,
         [group],
@@ -2598,20 +2632,34 @@ export function installDirector(rootStore: RootStore): void {
         throw new Error('The workspace is locked');
       }
       const video = videoOf(workspace);
+      refuseLayouts(video);
       if (!Array.isArray(spec.lines) || spec.lines.length === 0) {
         throw new Error('addCard requires { lines: [{ text, size?, color? }], length }');
       }
       const length = numberOf(spec.length, 'length', 0.2, 60);
-      const arrival = spec.arrival ?? 'cut';
-      const arrivalTime = numberOf(spec.arrivalTime ?? 0.5, 'arrivalTime', 0.1, 10);
-      const stay = spec.stay ?? 'push-in';
-      const easing = spec.easing ?? 'smooth';
+      const settings = {
+        arrival: 'cut' as const,
+        arrivalTime: 0.5,
+        stay: 'push-in' as const,
+        easing: 'smooth' as const,
+        ...shotSettings({
+          arrival: spec.arrival,
+          arrivalTime: spec.arrivalTime,
+          stay: spec.stay,
+          easing: spec.easing,
+          tag: spec.tag,
+        }),
+      };
+      const { tag: cardTag } = settings;
       const enter = spec.enter ?? 'fade-in';
+      if (!isMotionKind(enter) || groupOf(enter) !== 'enter') {
+        const entrances = MOTION_KINDS.filter((m) => m.group === 'enter').map((m) => m.kind);
+        throw new Error(`enter is ${entrances.join(', ')}`);
+      }
       const stagger = numberOf(spec.stagger ?? 0.16, 'stagger', 0, 2);
       const aspect = video.width / video.height;
       const frameW = numberOf(spec.frameWidth ?? 1080, 'frameWidth', 300, 4000);
       const frameH = Math.round(frameW / aspect);
-      const cardTag = spec.tag !== undefined ? validateTag(spec.tag, 'shot') : undefined;
       const defaultFont =
         typeof spec.font === 'string' && spec.font.trim().length > 0 ? spec.font.trim() : undefined;
       const defaultWeight =
@@ -2620,7 +2668,9 @@ export function installDirector(rootStore: RootStore): void {
           : undefined;
       const defaultShadow = typeof spec.shadow === 'boolean' ? spec.shadow : undefined;
 
-      const allBounds = boundsOf(workspace.items.slice());
+      const append = spec.append !== false;
+      const items = itemsToBuildOn(workspace, append);
+      const allBounds = boundsOf(items);
       const frameX = allBounds !== undefined ? Math.round(allBounds.x + allBounds.width + 5000) : 0;
       const frameY = allBounds !== undefined ? Math.round(allBounds.y) : 0;
       const frame: Rect = { x: frameX, y: frameY, width: frameW, height: frameH };
@@ -2642,8 +2692,10 @@ export function installDirector(rootStore: RootStore): void {
           workspaceStore.measureText(text, fontSize, fontFamily, fontWeight),
         );
         const height = Math.ceil(fontSize * TEXT_LINE_HEIGHT);
-        const color =
-          typeof line.color === 'string' && line.color.length > 0 ? line.color : '#f5e8ec';
+        const color = line.color ?? '#f5e8ec';
+        if (!CSS.supports('color', String(color))) {
+          throw new Error('color is a CSS colour');
+        }
         return { text, fontSize, fontFamily, fontWeight, shadow, width, height, color };
       });
       const lineGap = Math.round(frameW * 0.028);
@@ -2652,8 +2704,12 @@ export function installDirector(rootStore: RootStore): void {
       const centerX = frameX + frameW / 2;
       let yCursor = frameY + (frameH - totalH) / 2;
 
-      const group: LayerGroup = { id: generateId(), name: cardTag ?? 'Title Card', isLocked: true };
-      let nextZ = frontZ(workspace.items.slice());
+      const group: LayerGroup = {
+        id: generateId(),
+        name: cardTag !== undefined ? `${CARD_GROUP}: ${cardTag}` : CARD_GROUP,
+        isLocked: true,
+      };
+      let nextZ = frontZ(items);
       const newTextItems: WorkspaceItem[] = measured.map((l) => {
         const item: WorkspaceItem = {
           id: generateId(),
@@ -2675,7 +2731,6 @@ export function installDirector(rootStore: RootStore): void {
         return item;
       });
 
-      const append = spec.append !== false;
       const baseCamera = append ? video.camera : [];
       const baseMotions = append ? video.motions : [];
       const start = append
@@ -2687,11 +2742,7 @@ export function installDirector(rootStore: RootStore): void {
         id: generateId(),
         frame,
         length,
-        arrival,
-        arrivalTime,
-        stay,
-        easing,
-        ...(cardTag !== undefined ? { tag: cardTag } : undefined),
+        ...settings,
       };
       const cardMotions: Motion[] = [
         {
@@ -2719,7 +2770,7 @@ export function installDirector(rootStore: RootStore): void {
       ];
 
       workspace.applySceneAndCamera(
-        [...workspace.items.slice(), ...newTextItems],
+        [...items, ...newTextItems],
         [group],
         [...baseCamera, stop],
         [...baseMotions, ...cardMotions],

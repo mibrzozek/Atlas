@@ -43,7 +43,7 @@ import {
   withEnd,
   withLength,
 } from '../common/video';
-import { Motion, motionAt, wavesAt } from '../common/video-motion';
+import { heroOf, Motion, motionAt, wavesAt } from '../common/video-motion';
 import { WorkspaceImageItem } from '../common/workspace';
 
 const image = (id: string, x: number, width = 100): WorkspaceImageItem => ({
@@ -808,6 +808,38 @@ describe('lock shot to layer', () => {
     expect(stored.backdrop).toEqual(withBackdrop.backdrop);
   });
 
+  it('grows a cropped hero from the part it shows, never stretched, with its border', () => {
+    const cropped = {
+      ...image('hero', 0),
+      x: 0,
+      y: 0,
+      width: 220,
+      height: 220,
+      imageAspect: 1.5,
+      // A square off the middle of the photo: 0.4 of its height
+      crop: { x: 0.7, y: 0.1, width: 0.4 / 1.5, height: 0.4 },
+      border: { mode: 'equal' as const, topBottom: 10, sides: 10, color: '#fff' },
+    };
+    const spot = { ...motion('spotlight', ['hero'], 0, 2), focus: 'hero', hold: 1 };
+    const video = { ...newVideo(view), motions: [spot] };
+    const heroAt = (time: number) => stateAt(video, [cropped], time).objects.get('hero')!;
+    const first = heroAt(1.601);
+    expect(first.crop!.x).toBeCloseTo(0.7, 1);
+    expect(first.width).toBeLessThan(222);
+    for (const time of [1.65, 1.7, 1.8, 2, 2.5, 3.2]) {
+      const { width, height, crop } = heroAt(time);
+      const inside = (width * 200) / 220 / ((height * 200) / 220);
+      expect(inside).toBeCloseTo((1.5 * crop!.width) / crop!.height, 5);
+    }
+    expect(heroAt(2.5).crop).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+  });
+
+  it('ends a spotlight on the middle one when no hero was chosen', () => {
+    const targets = ['a', 'b', 'c', 'd', 'e'];
+    expect(heroOf({ targets })).toBe('c');
+    expect(heroOf({ targets, focus: 'e' })).toBe('e');
+  });
+
   it('keeps a stored backdrop within its limits, and gives every colour as a colour field takes it', () => {
     expect(backdropFromRow(undefined)).toBeUndefined();
     expect(backdropFromRow({ kind: 'stripes' })).toBeUndefined();
@@ -865,6 +897,20 @@ describe('lock shot to layer', () => {
     expect(holdHero.y + holdHero.height / 2).toBeCloseTo(200, 3);
     expect(holdHero.crop).toEqual({ x: 0, y: 0, width: 1, height: 1 });
     expect(holdOther.opacity).toBe(0);
+
+    // Then everything comes back, without a jump, and stays as it was (from 3.5 s on)
+    const objectAt = (time: number, id: string) =>
+      stateAt(video, [landscapeTile, otherTile], time).objects.get(id)!;
+    expect(objectAt(3.51, 'hero').width).toBeGreaterThan(295);
+    expect(objectAt(3.51, 'other').opacity).toBeLessThan(0.05);
+    expect(objectAt(3.8, 'other').opacity).toBeCloseTo(0.5, 1);
+    expect(objectAt(4.2, 'hero').width).toBeCloseTo(200, 3);
+    expect(objectAt(4.2, 'other').opacity).toBe(1);
+    // A video without a camera lasts until the hero was held
+    expect(videoLength(video)).toBe(3.5);
+
+    // The hero taken off the workspace: nothing is hidden for one that is not there
+    expect(stateAt(video, [otherTile], 2.5).objects.get('other')!.opacity).toBe(1);
 
     // Round-trips `hold` through storage
     expect(videoFromRow(JSON.parse(JSON.stringify(video)))!.motions[0].hold).toBe(1.5);

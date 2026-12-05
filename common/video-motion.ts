@@ -85,7 +85,7 @@ export interface Motion {
   speed: number;
   /** How much later each next object begins, in seconds */
   stagger: number;
-  /** Optional hero object id for spatial motions like `spotlight` (defaults to last target) */
+  /** The object a `spotlight` ends on (`heroOf`) */
   focus?: string;
   /** Optional previous hero id for chained `spotlight` sweeps: fades the grid back in from it */
   from?: string;
@@ -94,6 +94,10 @@ export interface Motion {
   /** Optional semantic tag (e.g. "grid-entrance") for stable Director targeting */
   tag?: string;
 }
+
+/** The object a spotlight ends on: the one chosen, or else the middle one of what it moves */
+export const heroOf = (motion: Pick<Motion, 'targets' | 'focus'>): string | undefined =>
+  motion.focus ?? motion.targets[Math.floor(motion.targets.length / 2)];
 
 /** Spatial bounds of an object needed by spatial motions like `spotlight` */
 export interface MotionBox {
@@ -121,6 +125,8 @@ export const STILL: MotionTransform = { dx: 0, dy: 0, scale: 1, rotation: 0, opa
 
 /** How long an entrance or an exit takes, at speed 1 */
 const ENTRANCE_TIME = 0.6;
+/** How long everything takes to come back after a spotlight */
+const RETURN_TIME = 0.6;
 /** How long a motion that lasts takes to come and to go: it never starts or stops with a jolt */
 const RAMP_TIME = 0.15;
 /** When the crest of a wave is under an object, after its part of the wave began, at speed 1 */
@@ -169,11 +175,7 @@ export function wavesAt(
     }));
 }
 
-/**
- * What all the motions of an object do to it at a time, combined: moves added, scales and opacities
- * multiplied. `beats` are the beats of the music, in seconds of the video. `poses` supplies spatial
- * positions for grid-aware motions like `spotlight`.
- */
+/** Where the middles of everything a spotlight moves are */
 export interface SpotlightBounds {
   minX: number;
   minY: number;
@@ -181,6 +183,11 @@ export interface SpotlightBounds {
   maxY: number;
 }
 
+/**
+ * What all the motions of an object do to it at a time, combined: moves added, scales and opacities
+ * multiplied. `beats` are the beats of the music, in seconds of the video. `poses` supplies spatial
+ * positions for grid-aware motions like `spotlight`.
+ */
 export function motionAt(
   motions: readonly Motion[],
   id: string,
@@ -196,6 +203,9 @@ export function motionAt(
       continue;
     }
     if (motion.kind === 'spotlight') {
+      if (isTakenOver(motion, motions, time)) {
+        continue;
+      }
       const one = spotlightAt(motion, id, time - motion.start, poses, spotlightBoundsCache);
       result.dx += one.dx;
       result.dy += one.dy;
@@ -218,6 +228,17 @@ export function motionAt(
   }
   return result;
 }
+
+/** Whether the spotlight that goes on from a spotlight's hero has begun: from then on it is that one's */
+const isTakenOver = (motion: Motion, motions: readonly Motion[], time: number): boolean =>
+  motions.some(
+    (next) =>
+      next.kind === 'spotlight' &&
+      next.from !== undefined &&
+      next.from === heroOf(motion) &&
+      next.start > motion.start &&
+      next.start <= time,
+  );
 
 function spotlightHalo(
   cx: number,
@@ -258,6 +279,8 @@ export const spotlightPhases = (isChained: boolean) =>
  *  1. Sweep: a circular magnification + brightness halo glides across the grid toward `focus`.
  *  2. Lock & Swell: `focus` balloons large (~2.15x) while immediate neighbors part gently.
  *  3. Solo Isolation: non-focus tiles fade cleanly to 0 while `focus` settles into the camera zoom.
+ *  4. Hold: it stays so for `hold` seconds, then everything comes back to how it was (`RETURN_TIME`), unless
+ *     another spotlight goes on from this hero (`isTakenOver`).
  */
 function spotlightAt(
   motion: Motion,
@@ -267,22 +290,22 @@ function spotlightAt(
   boundsCache?: Map<string, SpotlightBounds>,
 ): MotionTransform {
   const { length, strength, targets } = motion;
-  const hold = motion.hold ?? 0;
-  // Half-open end when `hold > 0` so back-to-back chained spotlights never overlap for 1 frame
-  const isPastEnd = hold > 0 ? into >= length + hold : into > length;
-  if (into < 0 || isPastEnd || length <= 0 || poses === undefined) {
+  if (into < 0 || length <= 0 || poses === undefined) {
     return STILL;
   }
-  const focusId = motion.focus ?? targets[targets.length - 1];
-  const isHero = id === focusId;
-  // Hold phase after zoom-in: hero stays centered, isolated, and fully uncropped; others stay hidden
-  if (into > length) {
-    return isHero ? { ...STILL, uncrop: 1 } : { ...STILL, opacity: 0 };
-  }
-  const heroBox = poses.get(focusId);
+  const focusId = heroOf(motion);
+  const heroBox = focusId !== undefined ? poses.get(focusId) : undefined;
   const myBox = poses.get(id);
   if (heroBox === undefined || myBox === undefined) {
     return STILL;
+  }
+  const isHero = id === focusId;
+  // Alone and whole while it is held, then the others come back as it takes its shape again
+  if (into > length) {
+    const back = smoothstep(
+      Math.min(1, Math.max(0, (into - length - (motion.hold ?? 0)) / RETURN_TIME)),
+    );
+    return isHero ? { ...STILL, uncrop: 1 - back } : { ...STILL, opacity: back };
   }
   const fromId = motion.from;
   const fromBox = fromId !== undefined ? poses.get(fromId) : undefined;

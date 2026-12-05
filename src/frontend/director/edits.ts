@@ -188,6 +188,30 @@ export function photoIds(places: Places, numbers: unknown): string[] {
   return [...new Set(numbers.map((n) => numbered(places.photos, n, 'photo')))];
 }
 
+/**
+ * When the heroes of a spotlight grid come, in seconds of the video: each a shot of the grid (`gridLength`,
+ * the camera going back to it first), then one of the hero (`heroLength`), and a spotlight of `length` over
+ * both, held for `hold`. In hundredths, each beginning exactly where the one before ends: rounded apart, the
+ * whole grid showed between two heroes for a frame
+ */
+export function spotlightTimes(
+  heroes: number,
+  from: number,
+  times: { sweep: number; zoom: number; zoomOut: number; hold: number },
+) {
+  const round = (seconds: number) => Math.round(seconds * 100) / 100;
+  let start = round(from);
+  return Array.from({ length: heroes }, (_, i) => {
+    const gridLength = round((i === 0 ? 0 : times.zoomOut) + times.sweep);
+    const heroLength = round(times.zoom + times.hold);
+    const hold = round(times.hold);
+    const length = round(gridLength + heroLength - hold);
+    const hero = { start, gridLength, heroLength, length, hold };
+    start = round(start + gridLength + heroLength);
+    return hero;
+  });
+}
+
 /** Validates a semantic block tag: non-empty, not purely numeric (unreachable by index), and not a motion kind */
 export function validateTag(value: unknown, kind: 'shot' | 'motion' = 'shot'): string {
   if (typeof value !== 'string') {

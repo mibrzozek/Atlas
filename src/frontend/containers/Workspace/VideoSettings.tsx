@@ -22,8 +22,8 @@ import {
   videoSize,
   VideoSize,
 } from 'common/video';
-import { MOTION_KINDS, MotionKind } from 'common/video-motion';
-import { readingOrder } from 'common/workspace';
+import { heroOf, MOTION_KINDS, MotionKind } from 'common/video-motion';
+import { readingOrder, WorkspaceItem } from 'common/workspace';
 import { Button, IconSet } from 'widgets';
 import { useStore } from '../../contexts/StoreContext';
 import { RendererMessenger } from '../../../ipc/renderer';
@@ -339,6 +339,13 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
     />
   );
 
+  const labelOf = (item: WorkspaceItem) =>
+    item.kind === 'image'
+      ? workspaceStore.imagesOf(workspace)?.sources.get(item.fileId)?.name ?? 'Photo'
+      : item.kind === 'text'
+      ? item.text.trim().slice(0, 28) || 'Text'
+      : `${item.format} sheet`;
+
   // Each kind in two rows: how it moves on top, how long and what to do with it under that
   if (selected?.lane === 'camera') {
     const index = video.camera.findIndex((stop) => stop.id === selected.id);
@@ -410,13 +417,6 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
       // Lock shot to a layer: predicts the layer covering the majority of the shot and lets the user
       // toggle locking on/off or switch to any other layer (or the currently selected canvas layer)
       const layers = workspace.layers;
-      const sources = workspaceStore.imagesOf(workspace)?.sources;
-      const labelOf = (item: (typeof layers)[number]) =>
-        item.kind === 'image'
-          ? sources?.get(item.fileId)?.name ?? 'Photo'
-          : item.kind === 'text'
-          ? item.text.trim().slice(0, 28) || 'Text'
-          : `${item.format} sheet`;
       const predicted = predictedLayerForShot(stop.frame, layers);
       const isLockedToLayer =
         stop.lockToLayer !== undefined && layers.some((item) => item.id === stop.lockToLayer);
@@ -575,6 +575,8 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
           .slice()
           .filter((i) => workspace.selection.has(i.id) && i.kind !== 'background'),
       ).map((i) => i.id);
+      // A spotlight goes at the pace of its length, over everything at once, and ends on one of them
+      const isSpotlight = motion.kind === 'spotlight';
       return (
         <div className="workspace-video-settings">
           <div className="workspace-video-row">
@@ -604,15 +606,35 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
                 onChange={(strength) => change({ strength })}
               />
             </label>
-            <label>
-              <span>Speed</span>
-              <Percent
-                value={motion.speed}
-                min={0.25}
-                max={3}
-                onChange={(speed) => change({ speed })}
-              />
-            </label>
+            {isSpotlight ? (
+              <label data-tooltip="The one it ends on: whole, and alone">
+                <span>Hero</span>
+                <select
+                  className="wide"
+                  value={heroOf(motion)}
+                  onChange={(event) => change({ focus: event.target.value })}
+                >
+                  {workspace.items
+                    .slice()
+                    .filter((item) => motion.targets.includes(item.id))
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {labelOf(item)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                <span>Speed</span>
+                <Percent
+                  value={motion.speed}
+                  min={0.25}
+                  max={3}
+                  onChange={(speed) => change({ speed })}
+                />
+              </label>
+            )}
           </div>
           <div className="workspace-video-row">
             <label>
@@ -623,7 +645,13 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
               <span>Lasts</span>
               <Seconds value={motion.length} min={0.1} onChange={(length) => change({ length })} />
             </label>
-            {motion.targets.length > 1 && (
+            {isSpotlight && (
+              <label data-tooltip="How long the hero stays alone before the others come back">
+                <span>Then holds</span>
+                <Seconds value={motion.hold ?? 0} onChange={(hold) => change({ hold })} />
+              </label>
+            )}
+            {!isSpotlight && motion.targets.length > 1 && (
               <label>
                 <span>One after another</span>
                 <Seconds
@@ -637,7 +665,13 @@ export const BlockSettings = observer(({ workspace }: { workspace: ClientWorkspa
                 icon={IconSet.SELECT_CHECKED}
                 text={`Use selection (${chosen.length})`}
                 disabled={chosen.length === 0}
-                onClick={() => change({ targets: chosen })}
+                onClick={() =>
+                  change({
+                    targets: chosen,
+                    // A hero that is no longer one of them makes way for the middle one
+                    focus: chosen.find((target) => target === motion.focus),
+                  })
+                }
               />
               {remove}
             </div>
