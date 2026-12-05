@@ -792,6 +792,24 @@ describe('workspaceFromRow', () => {
     expect(workspaceFromRow(row, measure)).toEqual(row);
   });
 
+  it('keeps the letters a text was given, and gives none to one without', () => {
+    const plain = createText('t', 'Film', { x: 0, y: 0 }, 1, measure);
+    const card = { ...plain, id: 'c', fontFamily: 'Georgia', fontWeight: 700, shadow: true };
+    const row = {
+      id: 'w2',
+      name: 'Cards',
+      index: 0,
+      items: [plain, card, { ...card, id: 'd', shadow: false }],
+      camera: { x: 0, y: 0, zoom: 1 },
+      isLocked: false,
+      layerGroups: [],
+    };
+    expect(workspaceFromRow(JSON.parse(JSON.stringify(row)), measure)).toEqual(row);
+    const broken = { ...card, fontFamily: '', fontWeight: 5000, shadow: 'yes' };
+    const read = workspaceFromRow({ ...row, items: [broken] }, measure);
+    expect(read?.items).toEqual([{ ...plain, id: 'c' }]);
+  });
+
   it('keeps how its files are named, and leaves out a naming that is not one', () => {
     const naming = {
       mode: 'date',

@@ -91,11 +91,9 @@ export interface WorkspaceTextItem extends WorkspaceObject {
   /** Any CSS colour, also a colour of the theme such as `var(--accent-color)`; empty is the usual */
   color: string;
   fontSize: number;
-  /** Optional CSS font-family override (defaults to `TEXT_FONT_FAMILY`) */
+  /** A font of its own (else the app's), a weight of its own, and whether it has a soft shadow */
   fontFamily?: string;
-  /** Optional CSS font-weight override (defaults to `TEXT_FONT_WEIGHT`) */
   fontWeight?: number;
-  /** Whether a soft drop-shadow is drawn behind the text (defaults to true) */
   shadow?: boolean;
 }
 
@@ -1143,10 +1141,13 @@ export function createText(
   };
 }
 
+/** The font of a text, when it has one of its own */
+export type TextLetters = Pick<WorkspaceTextItem, 'fontFamily' | 'fontWeight' | 'shadow'>;
+
 /** A text with other words, letters or colour; its size follows */
 export function changeText(
   item: WorkspaceTextItem,
-  changes: Partial<Pick<WorkspaceTextItem, 'text' | 'color' | 'fontSize'>>,
+  changes: Partial<Pick<WorkspaceTextItem, 'text' | 'color' | 'fontSize'>> & TextLetters,
   measure: MeasureText,
 ): WorkspaceTextItem {
   const fontSize = Math.max(MIN_FONT_SIZE, changes.fontSize ?? item.fontSize);

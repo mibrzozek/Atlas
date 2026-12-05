@@ -5,7 +5,7 @@ import {
   WorkspaceBackgroundItem,
   WorkspaceTextItem,
 } from 'common/workspace';
-import { formatFontFamily, TEXT_FONT_WEIGHT } from './measureText';
+import { fontFamilyOf, TEXT_FONT_WEIGHT, textShadowOf } from './measureText';
 
 /**
  * Drawing what is on a workspace into a canvas, as the page shows it: what a saved picture and the frames
@@ -49,14 +49,13 @@ export class WorkspacePainter {
       ink ?? '',
       this.style.getPropertyValue('--text-color').trim() || '#000',
     );
-    const fontWeight = item.fontWeight ?? TEXT_FONT_WEIGHT;
-    const fontFamily = formatFontFamily(item.fontFamily);
-    context.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+    context.font = `${item.fontWeight ?? TEXT_FONT_WEIGHT} ${fontSize}px ${fontFamilyOf(item)}`;
     context.textBaseline = 'middle';
-    if (item.shadow !== false) {
-      context.shadowColor = 'rgba(0, 0, 0, 0.55)';
-      context.shadowBlur = Math.max(2, fontSize * 0.22);
-      context.shadowOffsetY = Math.max(1, fontSize * 0.04);
+    const shadow = textShadowOf(item, fontSize);
+    if (shadow !== undefined) {
+      context.shadowColor = shadow.color;
+      context.shadowBlur = shadow.blur;
+      context.shadowOffsetY = shadow.down;
     }
     item.text.split('\n').forEach((line, i) => {
       context.fillText(line, at.x, at.y + (i + 0.5) * fontSize * TEXT_LINE_HEIGHT);

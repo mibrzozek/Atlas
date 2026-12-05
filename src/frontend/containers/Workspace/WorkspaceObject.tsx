@@ -11,7 +11,7 @@ import {
 } from 'common/workspace';
 import { sharpImages } from '../../image/SharpImages';
 import { WorkspaceImageSource } from '../../stores/WorkspaceStore';
-import { formatFontFamily, TEXT_FONT_WEIGHT } from './measureText';
+import { fontFamilyOf, TEXT_FONT_WEIGHT, textShadowOf } from './measureText';
 
 /** How long a size has to hold before the image is drawn sharp at it, in ms */
 const SHARP_DELAY = 100;
@@ -137,22 +137,16 @@ function WorkspaceImage(props: {
 
 /** A text, in the letters it was measured in (`measureText`), so that its frame fits around it */
 function WorkspaceText({ item, ink }: { item: WorkspaceTextItem; ink?: string }): JSX.Element {
-  const shadow =
-    item.shadow === false
-      ? 'none'
-      : `0 ${Math.max(1, item.fontSize * 0.04)}px ${Math.max(
-          2,
-          item.fontSize * 0.22,
-        )}px rgba(0, 0, 0, 0.55)`;
+  const shadow = textShadowOf(item, item.fontSize);
   return (
     <span
       style={{
         fontSize: item.fontSize,
-        fontFamily: item.fontFamily !== undefined ? formatFontFamily(item.fontFamily) : undefined,
+        fontFamily: item.fontFamily && fontFamilyOf(item),
         fontWeight: item.fontWeight ?? TEXT_FONT_WEIGHT,
         lineHeight: TEXT_LINE_HEIGHT,
         color: ink,
-        textShadow: shadow,
+        textShadow: shadow && `0 ${shadow.down}px ${shadow.blur}px ${shadow.color}`,
       }}
     >
       {item.text}

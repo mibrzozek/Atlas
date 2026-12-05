@@ -62,6 +62,7 @@
 //   beats <workspace id>                      detected BPM, beatLength, barLength, beats[], bars[], and swells[] in video time
 //   fonts                                     curated list of installed display/sans/serif/mono fonts renderable on this machine
 //   addCard <workspace id> <spec JSON>        centered kinetic typography card ({ lines, length, font?, weight?, shadow?, tag?, ... })
+//   letters <workspace id> [{"font", "weight", "shadow"}]   its cards and captions in other letters; none: the usual
 //   save <workspace id> phone|phone-full|full [{"normalize": true|false}]
 //                                             phone: 720p <= 26 MB into demo/; phone-full: 1080p onto Desktop (auto-normalized
 //                                             with FFmpeg to H.264 High 4.1 + faststart when available); full: uncapped into demo/

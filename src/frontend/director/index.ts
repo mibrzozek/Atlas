@@ -60,7 +60,7 @@ import {
   DirectorAnswer,
   READY_CHANNEL,
 } from '../../director/channels';
-import { TEXT_FONT_FAMILY, TEXT_FONT_WEIGHT } from '../containers/Workspace/measureText';
+import { CARD_TEXT } from '../containers/Workspace/measureText';
 import { WorkspacePainter } from '../containers/Workspace/paintWorkspace';
 import {
   decodeAt,
@@ -120,6 +120,22 @@ const SPOTLIGHT_GROUP = 'Spotlight Grid';
 const CARD_GROUP = 'Title Card';
 /** The shortest a hero is held for its captions to be read, in seconds */
 const MIN_CAPTION_HOLD = 0.5;
+/** How a card or a caption is set: as asked for, else as `usual` */
+function lettersOf(
+  asked: { font?: string; weight?: number; shadow?: boolean },
+  usual: { fontFamily: string; fontWeight: number; shadow: boolean } = CARD_TEXT,
+) {
+  const font = asked.font !== undefined ? String(asked.font).trim() : '';
+  return {
+    fontFamily: font || usual.fontFamily,
+    fontWeight:
+      asked.weight !== undefined
+        ? Math.round(numberOf(asked.weight, 'weight', 100, 900))
+        : usual.fontWeight,
+    shadow: typeof asked.shadow === 'boolean' ? asked.shadow : usual.shadow,
+  };
+}
+
 /** Lanes as the edits name them */
 const LANES = { shot: 'camera', layout: 'layout', motion: 'motion' } as const;
 
@@ -817,6 +833,26 @@ export function installDirector(rootStore: RootStore): void {
       return 'titled';
     },
 
+    /**
+     * The cards and captions (the texts in groups) set in other letters, or in the usual ones of a card. Those
+     * made before a text kept its own letters need it once: they have none
+     */
+    letters: (id: string, asked: { font?: string; weight?: number; shadow?: boolean } = {}) => {
+      requireObject(asked, 'letters');
+      const workspace = workspaceOf(id);
+      if (workspace.isLocked) {
+        throw new Error('The workspace is locked');
+      }
+      const texts = workspace.items
+        .slice()
+        .filter((item) => item.kind === 'text' && item.groupId !== undefined);
+      if (texts.length === 0) {
+        throw new Error('It has no cards or captions');
+      }
+      workspace.setLetters(new Set(texts.map((text) => text.id)), lettersOf(asked));
+      return { texts: texts.length };
+    },
+
     /** The video, started if it has none, in a format (9:16, 4:5, 1:1, 16:9), framing everything */
     video: (id: string, format = '9:16') => {
       const workspace = workspaceOf(id);
@@ -1017,8 +1053,8 @@ export function installDirector(rootStore: RootStore): void {
         });
       });
       return {
-        defaultFont: TEXT_FONT_FAMILY,
-        defaultWeight: TEXT_FONT_WEIGHT,
+        defaultFont: CARD_TEXT.fontFamily,
+        defaultWeight: CARD_TEXT.fontWeight,
         available,
       };
     },
@@ -2397,6 +2433,7 @@ export function installDirector(rootStore: RootStore): void {
       };
 
       // Build optional staggered captions beneath each hero's full uncropped frame
+      const letters = lettersOf(spec);
       const captionItems: WorkspaceItem[] = [];
       const captionIdsByHero = new Map<string, string[]>();
       let nextZ = frontZ(nextItems);
@@ -2434,19 +2471,15 @@ export function installDirector(rootStore: RootStore): void {
         const heroCenterX = fullRect.x + fullRect.width / 2;
         let yCursor = fullRect.y + fullRect.height + refSize * 0.075;
         const ids: string[] = [];
-        const captionFont =
-          typeof spec.font === 'string' && spec.font.trim().length > 0
-            ? spec.font.trim()
-            : undefined;
-        const captionWeight =
-          spec.weight !== undefined
-            ? Math.round(numberOf(spec.weight, 'weight', 100, 900))
-            : undefined;
-        const captionShadow = typeof spec.shadow === 'boolean' ? spec.shadow : undefined;
         for (const line of lines) {
           const textWidth = Math.max(
             20,
-            workspaceStore.measureText(line.text, line.size, captionFont, captionWeight),
+            workspaceStore.measureText(
+              line.text,
+              line.size,
+              letters.fontFamily,
+              letters.fontWeight,
+            ),
           );
           const textHeight = Math.ceil(line.size * TEXT_LINE_HEIGHT);
           const textId = generateId();
@@ -2456,9 +2489,7 @@ export function installDirector(rootStore: RootStore): void {
             text: line.text,
             color: line.color,
             fontSize: line.size,
-            ...(captionFont !== undefined ? { fontFamily: captionFont } : undefined),
-            ...(captionWeight !== undefined ? { fontWeight: captionWeight } : undefined),
-            ...(captionShadow !== undefined ? { shadow: captionShadow } : undefined),
+            ...letters,
             x: heroCenterX - textWidth / 2,
             y: yCursor,
             width: textWidth,
@@ -2660,13 +2691,6 @@ export function installDirector(rootStore: RootStore): void {
       const aspect = video.width / video.height;
       const frameW = numberOf(spec.frameWidth ?? 1080, 'frameWidth', 300, 4000);
       const frameH = Math.round(frameW / aspect);
-      const defaultFont =
-        typeof spec.font === 'string' && spec.font.trim().length > 0 ? spec.font.trim() : undefined;
-      const defaultWeight =
-        spec.weight !== undefined
-          ? Math.round(numberOf(spec.weight, 'weight', 100, 900))
-          : undefined;
-      const defaultShadow = typeof spec.shadow === 'boolean' ? spec.shadow : undefined;
 
       const append = spec.append !== false;
       const items = itemsToBuildOn(workspace, append);
@@ -2678,25 +2702,17 @@ export function installDirector(rootStore: RootStore): void {
       const measured = spec.lines.map((line, idx) => {
         const fontSize = Math.round(numberOf(line.size ?? (idx === 0 ? 78 : 40), 'size', 12, 300));
         const text = String(line.text);
-        const fontFamily =
-          typeof line.font === 'string' && line.font.trim().length > 0
-            ? line.font.trim()
-            : defaultFont;
-        const fontWeight =
-          line.weight !== undefined
-            ? Math.round(numberOf(line.weight, 'line.weight', 100, 900))
-            : defaultWeight;
-        const shadow = typeof line.shadow === 'boolean' ? line.shadow : defaultShadow;
+        const letters = lettersOf(line, lettersOf(spec));
         const width = Math.max(
           20,
-          workspaceStore.measureText(text, fontSize, fontFamily, fontWeight),
+          workspaceStore.measureText(text, fontSize, letters.fontFamily, letters.fontWeight),
         );
         const height = Math.ceil(fontSize * TEXT_LINE_HEIGHT);
         const color = line.color ?? '#f5e8ec';
         if (!CSS.supports('color', String(color))) {
           throw new Error('color is a CSS colour');
         }
-        return { text, fontSize, fontFamily, fontWeight, shadow, width, height, color };
+        return { text, fontSize, letters, width, height, color };
       });
       const lineGap = Math.round(frameW * 0.028);
       const totalH =
@@ -2717,9 +2733,7 @@ export function installDirector(rootStore: RootStore): void {
           text: l.text,
           color: l.color,
           fontSize: l.fontSize,
-          ...(l.fontFamily !== undefined ? { fontFamily: l.fontFamily } : undefined),
-          ...(l.fontWeight !== undefined ? { fontWeight: l.fontWeight } : undefined),
-          ...(l.shadow !== undefined ? { shadow: l.shadow } : undefined),
+          ...l.letters,
           x: centerX - l.width / 2,
           y: yCursor,
           width: l.width,

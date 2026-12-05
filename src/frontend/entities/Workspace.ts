@@ -37,6 +37,7 @@ import {
   WorkspaceItem,
   WorkspaceLayout,
   WorkspaceRow,
+  TextLetters,
   WorkspaceTextItem,
   withGroupMates,
 } from 'common/workspace';
@@ -476,6 +477,22 @@ export class ClientWorkspace {
           ? changeText(item, changes, this.store.measureText)
           : item,
       ),
+    );
+  }
+
+  /** Texts set in other letters, each around the same middle: one change to undo */
+  @action.bound setLetters(ids: ReadonlySet<string>, letters: TextLetters): void {
+    if (this.isLocked) {
+      return;
+    }
+    this.change(
+      this.items.map((item) => {
+        if (item.kind !== 'text' || !ids.has(item.id)) {
+          return item;
+        }
+        const changed = changeText(item, letters, this.store.measureText);
+        return { ...changed, x: item.x + (item.width - changed.width) / 2 };
+      }),
     );
   }
 

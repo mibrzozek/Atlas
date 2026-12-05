@@ -1157,6 +1157,18 @@ describe('WorkspaceStore', () => {
     expect(workspace.video!.camera).toHaveLength(0);
   });
 
+  it('sets texts in other letters, around the same middle, as one change to undo', async () => {
+    const { store } = setup();
+    const workspace = await store.create([]);
+    const text = runInAction(() => workspace.addText({ x: 100, y: 0 }, 20))!;
+    const before = workspace.items.slice();
+    const letters = { fontFamily: 'Georgia', fontWeight: 700, shadow: true };
+    runInAction(() => workspace.setLetters(new Set([text.id]), letters));
+    expect(workspace.items[0]).toEqual({ ...text, ...letters });
+    runInAction(() => workspace.undo());
+    expect(workspace.items.slice()).toEqual(before);
+  });
+
   it('goes back to a checkpoint with everything, also what can be undone', async () => {
     const { store } = setup();
     const workspace = await store.create([{ label: 'Film', images: images('a', 'b') }]);
