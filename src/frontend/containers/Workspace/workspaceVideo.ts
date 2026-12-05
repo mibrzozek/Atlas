@@ -203,6 +203,7 @@ export function drawFrame(
       beats,
       video.motions,
       options?.fullBloom ? 1 : undefined,
+      time,
     );
   }
   if (options?.hideForeground) {
@@ -342,6 +343,7 @@ export async function saveVideo(
           audioQueue.push({ chunk, meta });
         },
         startOffset,
+        totalFrames / video.fps,
       );
     }
     if (saving.isCancelled()) {
@@ -427,8 +429,9 @@ async function encodeAudio(
   length: number,
   output: EncodedAudioChunkOutputCallback,
   offsetSeconds = 0,
+  totalLength = offsetSeconds + length,
 ): Promise<void> {
-  const mixed = await mixAudio(video, offsetSeconds + length);
+  const mixed = await mixAudio(video, offsetSeconds + length, totalLength);
   // As for the picture: the encoder's own error, not the ones of the calls after it
   let failure: Error | undefined;
   const encoder = new AudioEncoder({ output, error: (e) => (failure ??= e) });

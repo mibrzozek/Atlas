@@ -183,16 +183,23 @@ function sourceOf(
  * its beginning trimmed, at its volume; each sound effect from where it starts, at its volume, cut where the
  * video ends. All of it fades out over the last second. Stereo, at 48 kHz.
  */
-export async function mixAudio(video: VideoProject, length: number): Promise<AudioBuffer> {
+export async function mixAudio(
+  video: VideoProject,
+  length: number,
+  totalLength = length,
+): Promise<AudioBuffer> {
   const context = new OfflineAudioContext(
     2,
     Math.max(1, Math.ceil(length * MUSIC_SAMPLE_RATE)),
     MUSIC_SAMPLE_RATE,
   );
   const master = context.createGain();
-  const fade = Math.min(1, length / 4);
-  master.gain.setValueAtTime(1, Math.max(0, length - fade));
-  master.gain.linearRampToValueAtTime(0, length);
+  const fade = Math.min(1, totalLength / 4);
+  const fadeStart = Math.max(0, totalLength - fade);
+  if (fadeStart < length) {
+    master.gain.setValueAtTime(1, fadeStart);
+    master.gain.linearRampToValueAtTime(0, totalLength);
+  }
   master.connect(context.destination);
   const { music } = video;
   if (music !== undefined) {

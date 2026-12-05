@@ -41,7 +41,7 @@ import {
 import { bridgeEndFrame, planZoomChain, ZoomChainNode } from 'common/zoom-chain';
 import { generateId } from '../../api/id';
 import { photoPath } from 'common/photo-path';
-import { crestOf, Motion } from 'common/video-motion';
+import { crestOf, isMotionKind, Motion } from 'common/video-motion';
 import {
   boundsOf,
   frontZ,
@@ -53,9 +53,10 @@ import {
   Rect,
   rowsAndColumnsOf,
   Size,
+  suggestedCount,
+  TEXT_LINE_HEIGHT,
   WorkspaceImageItem,
   WorkspaceItem,
-  suggestedCount,
 } from 'common/workspace';
 import {
   ANSWER_CHANNEL,
@@ -100,6 +101,7 @@ import {
   shotFrame,
   shotSettings,
   timelineWarnings,
+  validateTag,
 } from './edits';
 import { soundPicture } from './soundPicture';
 
@@ -607,6 +609,14 @@ export function installDirector(rootStore: RootStore): void {
     ) => {
       if (filter !== undefined) {
         requireObject(filter, 'filter');
+        if (
+          filter.orientation !== undefined &&
+          filter.orientation !== 'landscape' &&
+          filter.orientation !== 'portrait' &&
+          filter.orientation !== 'square'
+        ) {
+          throw new Error('orientation must be "landscape", "portrait", or "square"');
+        }
       }
       const workspace = workspaceOf(id);
       const images = imagesOf(workspace);
@@ -925,17 +935,18 @@ export function installDirector(rootStore: RootStore): void {
       return commands.state(id);
     },
 
-    /** Saved into `folder` (given by the main process: demo/), as a new file; where it went */
+    /** Saved into `folder` (given by the main process: demo/), as a new file; where it went + fps */
     save: async (id: string, size: VideoSize, folder: string) => {
       const workspace = workspaceOf(id);
       await ready(workspace);
+      const fps = workspace.video?.fps ?? 30;
       const result = await workspaceStore.saveVideo(workspace, {
         name: workspace.name,
         folder,
         size,
       });
       if ('saved' in result) {
-        return result.saved;
+        return { path: result.saved, fps };
       }
       throw new Error('error' in result ? result.error : 'It was stopped');
     },
@@ -945,7 +956,7 @@ export function installDirector(rootStore: RootStore): void {
       const workspace = workspaceOf(id);
       const video = videoOf(workspace);
       const maxLen = videoLength(video);
-      const startSec = numberOf(from, 'from', 0, Math.max(0.1, maxLen));
+      const startSec = numberOf(from, 'from', 0, Math.max(0, maxLen - 0.1));
       const endSec = numberOf(to, 'to', startSec + 0.1, Math.max(startSec + 0.1, maxLen + 0.1));
       await ready(workspace);
       const tagLabel = `${Math.round(startSec * 10) / 10}s-${Math.round(endSec * 10) / 10}s`;
@@ -1431,6 +1442,7 @@ export function installDirector(rootStore: RootStore): void {
           },
         };
       });
+      const filterAt = options.at !== undefined ? numberOf(options.at, 'at', 0, 3600) : undefined;
       const shotRows = found
         .map((shot) => shot.row)
         .filter((row) => (options.tag !== undefined ? row.tag === options.tag : true));
@@ -1441,6 +1453,7 @@ export function installDirector(rootStore: RootStore): void {
           ...(motion.tag !== undefined ? { tag: motion.tag } : {}),
           at: tenths(motion.start),
           length: tenths(motion.length),
+          ...(motion.hold !== undefined && motion.hold > 0 ? { hold: tenths(motion.hold) } : {}),
           strength: tenths(motion.strength),
           speed: tenths(motion.speed),
           stagger: Math.round(motion.stagger * 100) / 100,
@@ -1455,7 +1468,7 @@ export function installDirector(rootStore: RootStore): void {
           if (options.tag !== undefined && row.tag !== options.tag) {
             return false;
           }
-          if (options.at !== undefined && Math.abs(row.at - Number(options.at)) > 0.15) {
+          if (filterAt !== undefined && Math.abs(row.at - filterAt) > 0.15) {
             return false;
           }
           return true;
@@ -1649,12 +1662,15 @@ export function installDirector(rootStore: RootStore): void {
       const ids = new Set(
         which.flatMap((w) => {
           if (typeof w === 'string' && !/^\d+$/.test(w)) {
-            const byTag = blocks.filter((b) => b.tag === w).map((b) => b.id);
-            if (byTag.length > 0) {
-              return byTag;
-            }
-            if (lane === 'motion') {
+            if (lane === 'motion' && isMotionKind(w)) {
               return video.motions.filter((m) => m.kind === w).map((m) => m.id);
+            }
+            if (lane === 'shot' || lane === 'motion') {
+              const byTag = blocks.filter((b) => b.tag === w).map((b) => b.id);
+              if (byTag.length === 0) {
+                throw new Error(`No ${lane} with tag "${w}"`);
+              }
+              return byTag;
             }
           }
           return [numbered(blocks, w, lane).id];
@@ -2117,7 +2133,8 @@ export function installDirector(rootStore: RootStore): void {
         file = files.find((f) => norm(f.absolutePath) === norm(filePath));
       }
       if (file === undefined) {
-        throw new Error(`Generated asset could not be indexed: ${filePath}`);
+        const baseName = filePath.split(/[\\/]/).pop() ?? 'asset';
+        throw new Error(`Generated asset could not be indexed: ${baseName}`);
       }
       if (!workspace.fileIds.includes(file.id)) {
         workspace.addGroup(
@@ -2167,6 +2184,7 @@ export function installDirector(rootStore: RootStore): void {
         shadow?: boolean;
       },
     ) => {
+      requireObject(spec, 'spec');
       const workspace = workspaceOf(id);
       if (workspace.isLocked) {
         throw new Error('The workspace is locked');
@@ -2175,9 +2193,6 @@ export function installDirector(rootStore: RootStore): void {
       const images = imagesOf(workspace);
       if (images.length < 2) {
         throw new Error('spotlightGrid needs at least 2 photos');
-      }
-      if (!spec || typeof spec !== 'object') {
-        throw new Error('spotlightGrid requires { photos, hero | heroes, ... }');
       }
       type HeroEntry = { photo: number; rank?: string; title?: string; subtitle?: string };
       const rawHeroEntries: HeroEntry[] =
@@ -2542,13 +2557,15 @@ export function installDirector(rootStore: RootStore): void {
         });
 
         const spotlightLen = round2(leadIn + sweepTime + zoomTime);
+        const exactHold =
+          holdTime > 0 ? Math.max(0, round2(gridShotLen + heroShotLen - spotlightLen)) : 0;
         newMotions.push({
           id: generateId(),
           kind: 'spotlight',
           targets: orderedIds,
           focus: hid,
           ...(isFirst ? undefined : { from: heroIds[i - 1] }),
-          ...(holdTime > 0 ? { hold: round2(holdTime) } : undefined),
+          ...(exactHold > 0 ? { hold: exactHold } : undefined),
           start: round2(cursor),
           length: spotlightLen,
           strength,
@@ -2663,8 +2680,7 @@ export function installDirector(rootStore: RootStore): void {
       const aspect = video.width / video.height;
       const frameW = numberOf(spec.frameWidth ?? 1080, 'frameWidth', 300, 4000);
       const frameH = Math.round(frameW / aspect);
-      const cardTag =
-        typeof spec.tag === 'string' && spec.tag.trim().length > 0 ? spec.tag.trim() : undefined;
+      const cardTag = spec.tag !== undefined ? validateTag(spec.tag, 'shot') : undefined;
       const defaultFont =
         typeof spec.font === 'string' && spec.font.trim().length > 0 ? spec.font.trim() : undefined;
       const defaultWeight =
@@ -2694,7 +2710,7 @@ export function installDirector(rootStore: RootStore): void {
           20,
           workspaceStore.measureText(text, fontSize, fontFamily, fontWeight),
         );
-        const height = Math.ceil(fontSize * 1.28);
+        const height = Math.ceil(fontSize * TEXT_LINE_HEIGHT);
         const color =
           typeof line.color === 'string' && line.color.length > 0 ? line.color : '#f5e8ec';
         return { text, fontSize, fontFamily, fontWeight, shadow, width, height, color };
@@ -2789,11 +2805,25 @@ export function installDirector(rootStore: RootStore): void {
 
     /**
      * Runs a list of renderer commands sequentially in one IPC round-trip.
-     * Snapshots touched workspaces before running and rolls back automatically if any step fails,
-     * so a failed batch never leaves a half-built timeline behind.
+     * Rejects main-process-mediated commands (`save`, `clip`, `music`, `sound`, `addAsset`, `batch`)
+     * so directory confinement in `src/director/main.ts` can never be bypassed.
+     * Pre-validates all command names and snapshots touched workspaces before running, rolling back
+     * atomically (items, layerGroups, and full video state) if any step fails.
      */
     batch: async (rawSteps: unknown) => {
+      const MAIN_MEDIATED = new Set(['save', 'clip', 'music', 'sound', 'addAsset', 'batch']);
       const steps = parseBatchSteps(rawSteps);
+      for (let i = 0; i < steps.length; i++) {
+        const { method } = steps[i];
+        if (MAIN_MEDIATED.has(method)) {
+          throw new Error(
+            `Step ${i + 1} (${method}): "${method}" must be called directly (not inside batch)`,
+          );
+        }
+        if (!Object.prototype.hasOwnProperty.call(commands, method)) {
+          throw new Error(`Step ${i + 1} (${method}): No such command: ${method}`);
+        }
+      }
       const snapshots = new Map<
         ClientWorkspace,
         {
@@ -2810,7 +2840,7 @@ export function installDirector(rootStore: RootStore): void {
         if (ws !== undefined && !snapshots.has(ws)) {
           snapshots.set(ws, {
             items: ws.items.slice(),
-            layerGroups: ws.groupsInUse.slice(),
+            layerGroups: ws.layerGroups.slice(),
             video:
               ws.video !== undefined
                 ? {
@@ -2827,25 +2857,12 @@ export function installDirector(rootStore: RootStore): void {
       const results: unknown[] = [];
       for (let i = 0; i < steps.length; i++) {
         const { method, args } = steps[i];
-        if (!Object.prototype.hasOwnProperty.call(commands, method)) {
-          throw new Error(`Step ${i + 1} (${method}): No such command: ${method}`);
-        }
         snapshotWorkspace(args[0]);
         try {
           results.push(await commands[method](...args));
         } catch (e) {
-          // Roll back all workspaces mutated in this batch
           for (const [ws, snap] of snapshots) {
-            if (snap.video !== undefined) {
-              ws.applySceneAndCamera(
-                snap.items,
-                snap.layerGroups,
-                snap.video.camera,
-                snap.video.motions,
-                snap.video.backdrop ?? null,
-              );
-              ws.setVideoEnd(snap.video.end);
-            }
+            ws.restoreBatchSnapshot(snap);
           }
           const msg = e instanceof Error ? e.message : String(e);
           throw new Error(`Step ${i + 1} (${method}) failed (rolled back): ${msg}`);

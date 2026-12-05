@@ -58,6 +58,8 @@ export interface MotionChanges {
   focus?: number;
   /** Optional previous hero photo number for chained `spotlight` sweeps */
   from?: number;
+  /** Optional hold duration (seconds) after `spotlight` finishes zooming in */
+  hold?: number;
   /** Optional semantic tag (e.g. "grid-entrance") for stable Director targeting */
   tag?: string;
 }
@@ -141,6 +143,24 @@ export function photoIds(places: Places, numbers: unknown): string[] {
   return [...new Set(numbers.map((n) => numbered(places.photos, n, 'photo')))];
 }
 
+/** Validates a semantic block tag: non-empty, not purely numeric (unreachable by index), and not a motion kind */
+export function validateTag(value: unknown, kind: 'shot' | 'motion' = 'shot'): string {
+  if (typeof value !== 'string') {
+    throw new Error('tag must be a non-empty string');
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    throw new Error('tag must be a non-empty string');
+  }
+  if (/^\d+$/.test(trimmed)) {
+    throw new Error('tag cannot be purely numeric (numbers address blocks by index)');
+  }
+  if (kind === 'motion' && isMotionKind(trimmed)) {
+    throw new Error(`tag cannot be the motion kind name "${trimmed}"`);
+  }
+  return trimmed;
+}
+
 /** The settings of a shot that are not where it is, checked */
 export function shotSettings(changes: ShotChanges) {
   requireObject(changes, 'changes');
@@ -154,16 +174,13 @@ export function shotSettings(changes: ShotChanges) {
   if (easing !== undefined && !EASINGS.some((e) => e.easing === easing)) {
     throw new Error(`easing is ${EASINGS.map((e) => e.easing).join(', ')}`);
   }
-  if (tag !== undefined && typeof tag !== 'string') {
-    throw new Error('tag must be a string');
-  }
   return withoutUndefined({
     arrival: arrival as (typeof ARRIVALS)[number]['arrival'] | undefined,
     stay: stay as (typeof STAYS)[number]['stay'] | undefined,
     easing: easing as (typeof EASINGS)[number]['easing'] | undefined,
     arrivalTime:
       arrivalTime !== undefined ? numberOf(arrivalTime, 'arrivalTime', 0, 10) : undefined,
-    tag: tag !== undefined ? tag.trim() : undefined,
+    tag: tag !== undefined ? validateTag(tag, 'shot') : undefined,
   });
 }
 
@@ -271,14 +288,7 @@ export function motionChanges(changes: MotionChanges, places: Places): Partial<O
   }
   const optional = (value: unknown, name: string, min: number, max: number) =>
     value !== undefined ? numberOf(value, name, min, max) : undefined;
-  const tag =
-    changes.tag !== undefined
-      ? typeof changes.tag === 'string'
-        ? changes.tag.trim()
-        : (() => {
-            throw new Error('tag must be a string');
-          })()
-      : undefined;
+  const tag = changes.tag !== undefined ? validateTag(changes.tag, 'motion') : undefined;
   return withoutUndefined({
     kind,
     targets: changes.photos !== undefined ? photoIds(places, changes.photos) : undefined,
@@ -287,6 +297,7 @@ export function motionChanges(changes: MotionChanges, places: Places): Partial<O
     strength: optional(changes.strength, 'strength', 0, 3),
     speed: optional(changes.speed, 'speed', 0.1, 5),
     stagger: optional(changes.stagger, 'stagger', 0, 2),
+    hold: optional(changes.hold, 'hold', 0, 60),
     focus:
       changes.focus !== undefined ? numbered(places.photos, changes.focus, 'photo') : undefined,
     from: changes.from !== undefined ? numbered(places.photos, changes.from, 'photo') : undefined,

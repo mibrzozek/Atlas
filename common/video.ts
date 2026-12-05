@@ -14,7 +14,7 @@
 
 import { Crop, cropFromRow, cropOf } from './crop';
 import { isBackdropKind, isBackdropPalette, isHexColor, VideoBackdrop } from './video-backdrop';
-import { isMotionKind, Motion, motionAt, MotionTransform } from './video-motion';
+import { isMotionKind, Motion, motionAt, MotionTransform, SpotlightBounds } from './video-motion';
 import type { Rect, Size, WorkspaceItem } from './workspace';
 
 export type { BackdropKind, BackdropPalette, VideoBackdrop } from './video-backdrop';
@@ -518,9 +518,10 @@ export function stateAt(
     }
   }
   const objects = new Map<string, PosedObject>();
+  const spotlightBoundsCache = new Map<string, SpotlightBounds>();
   // Motions in order: the place of each object among the targets of a motion staggers it
   for (const [id, pose] of poses) {
-    const m = motionAt(video.motions, id, time, beats, poses);
+    const m = motionAt(video.motions, id, time, beats, poses, spotlightBoundsCache);
     const object: PosedObject = { ...pose, ...m };
     object.opacity *= pose.opacity;
     const uncrop = m.uncrop ?? 0;

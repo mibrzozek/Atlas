@@ -208,14 +208,18 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
    * AAC 192k 48kHz, +faststart) so mobile players (Android Pixel, Google Drive, Instagram Reels)
    * decode frame 0 immediately with no level/SAR/VUI mismatch. Degrades cleanly if ffmpeg is absent.
    */
-  const normalizeMp4 = (filePath: string): Promise<boolean> =>
+  const normalizeMp4 = (filePath: string, fps = 30): Promise<boolean> =>
     new Promise((resolve) => {
       const bin = process.env.FFMPEG_PATH || 'ffmpeg';
+      const gop = String(fps === 60 ? 60 : 30);
       const tmpPath = `${filePath}.norm.mp4`;
       execFile(
         bin,
         [
           '-y',
+          '-nostats',
+          '-loglevel',
+          'error',
           '-i',
           filePath,
           '-c:v',
@@ -229,9 +233,9 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
           '-crf',
           '18',
           '-g',
-          '30',
+          gop,
           '-keyint_min',
-          '30',
+          gop,
           '-sc_threshold',
           '0',
           '-color_primaries',
@@ -250,9 +254,12 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
           '+faststart',
           tmpPath,
         ],
-        { timeout: 10 * 60_000, windowsHide: true },
+        { timeout: 10 * 60_000, maxBuffer: 10 * 1024 * 1024, windowsHide: true },
         async (err) => {
           if (err) {
+            if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+              console.warn('Director normalizeMp4 failed:', err.message);
+            }
             await fse.remove(tmpPath).catch(() => undefined);
             resolve(false);
             return;
@@ -260,7 +267,8 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
           try {
             await fse.move(tmpPath, filePath, { overwrite: true });
             resolve(true);
-          } catch {
+          } catch (moveErr) {
+            console.warn('Director normalizeMp4 move failed:', moveErr);
             await fse.remove(tmpPath).catch(() => undefined);
             resolve(false);
           }
@@ -343,14 +351,26 @@ export function startDirector(windowOf: () => BrowserWindow | null): void {
       const targetDir = size === 'phone-full' ? desktop : demo;
       await fse.mkdir(targetDir).catch(() => undefined);
       const answer = await inPage('save', [workspace, size, targetDir]);
-      if (!answer.ok || typeof answer.result !== 'string') {
+      if (!answer.ok) {
         return answer;
       }
-      const normalized = wantNormalize ? await normalizeMp4(answer.result) : false;
+      const savedObj =
+        typeof answer.result === 'object' && answer.result !== null
+          ? (answer.result as { path?: unknown; fps?: unknown })
+          : undefined;
+      const savedPath =
+        typeof answer.result === 'string'
+          ? answer.result
+          : typeof savedObj?.path === 'string'
+          ? savedObj.path
+          : undefined;
+      if (savedPath === undefined) {
+        return answer;
+      }
+      const savedFps = typeof savedObj?.fps === 'number' ? savedObj.fps : 30;
+      const normalized = wantNormalize ? await normalizeMp4(savedPath, savedFps) : false;
       const label =
-        size === 'phone-full'
-          ? `Desktop/${path.basename(answer.result)}`
-          : path.basename(answer.result);
+        size === 'phone-full' ? `Desktop/${path.basename(savedPath)}` : path.basename(savedPath);
       // Never leak the full OS path; include normalization status when requested
       return wantNormalize
         ? { ok: true, result: { file: label, normalized } }

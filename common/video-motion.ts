@@ -174,12 +174,20 @@ export function wavesAt(
  * multiplied. `beats` are the beats of the music, in seconds of the video. `poses` supplies spatial
  * positions for grid-aware motions like `spotlight`.
  */
+export interface SpotlightBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 export function motionAt(
   motions: readonly Motion[],
   id: string,
   time: number,
   beats: readonly number[] = [],
   poses?: ReadonlyMap<string, MotionBox>,
+  spotlightBoundsCache?: Map<string, SpotlightBounds>,
 ): MotionTransform {
   const result = { ...STILL };
   for (const motion of motions) {
@@ -188,7 +196,7 @@ export function motionAt(
       continue;
     }
     if (motion.kind === 'spotlight') {
-      const one = spotlightAt(motion, id, time - motion.start, poses);
+      const one = spotlightAt(motion, id, time - motion.start, poses, spotlightBoundsCache);
       result.dx += one.dx;
       result.dy += one.dy;
       result.scale *= one.scale;
@@ -247,10 +255,13 @@ function spotlightAt(
   id: string,
   into: number,
   poses?: ReadonlyMap<string, MotionBox>,
+  boundsCache?: Map<string, SpotlightBounds>,
 ): MotionTransform {
   const { length, strength, targets } = motion;
   const hold = motion.hold ?? 0;
-  if (into < 0 || into > length + hold || length <= 0 || poses === undefined) {
+  // Half-open end when `hold > 0` so back-to-back chained spotlights never overlap for 1 frame
+  const isPastEnd = hold > 0 ? into >= length + hold : into > length;
+  if (into < 0 || isPastEnd || length <= 0 || poses === undefined) {
     return STILL;
   }
   const focusId = motion.focus ?? targets[targets.length - 1];
@@ -267,30 +278,36 @@ function spotlightAt(
   const fromId = motion.from;
   const fromBox = fromId !== undefined ? poses.get(fromId) : undefined;
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const tid of targets) {
-    const b = poses.get(tid);
-    if (b === undefined) {
-      continue;
+  let bounds = boundsCache?.get(motion.id);
+  if (bounds === undefined) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const tid of targets) {
+      const b = poses.get(tid);
+      if (b === undefined) {
+        continue;
+      }
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      if (cx < minX) {
+        minX = cx;
+      }
+      if (cx > maxX) {
+        maxX = cx;
+      }
+      if (cy < minY) {
+        minY = cy;
+      }
+      if (cy > maxY) {
+        maxY = cy;
+      }
     }
-    const cx = b.x + b.width / 2;
-    const cy = b.y + b.height / 2;
-    if (cx < minX) {
-      minX = cx;
-    }
-    if (cx > maxX) {
-      maxX = cx;
-    }
-    if (cy < minY) {
-      minY = cy;
-    }
-    if (cy > maxY) {
-      maxY = cy;
-    }
+    bounds = { minX, minY, maxX, maxY };
+    boundsCache?.set(motion.id, bounds);
   }
+  const { minX, minY, maxX, maxY } = bounds;
   const gridW = Math.max(1, maxX - minX);
   const gridH = Math.max(1, maxY - minY);
   const hx = heroBox.x + heroBox.width / 2;

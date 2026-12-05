@@ -190,6 +190,7 @@ export function drawVideoBackdrop(
   beats: readonly number[] = [],
   motions: readonly Motion[] = [],
   bloomOverride?: number,
+  playheadTime: number = time,
 ): void {
   if (width <= 0 || height <= 0) {
     return;
@@ -217,9 +218,11 @@ export function drawVideoBackdrop(
     spread,
     angle,
     seed,
-    kick: beatKick(time, beats),
+    kick: beatKick(playheadTime, beats),
     bloom:
-      bloomOverride !== undefined ? clamp(bloomOverride, 0, 1) : backdropBloomAt(time, motions),
+      bloomOverride !== undefined
+        ? clamp(bloomOverride, 0, 1)
+        : backdropBloomAt(playheadTime, motions),
   };
 
   context.save();
@@ -272,6 +275,26 @@ function enterRotatedSquare(
  *    (coral -> amber -> mint -> cyan -> cobalt) and soft chromatic halo, billowing across the
  *    circumscribed rotated frame so any angle looks seamless.
  */
+let auroraScratch: OffscreenCanvas | undefined;
+
+function getAuroraScratch(size: number): {
+  canvas: OffscreenCanvas;
+  ctx: OffscreenCanvasRenderingContext2D;
+} | null {
+  if (typeof OffscreenCanvas === 'undefined') {
+    return null;
+  }
+  const s = Math.max(16, Math.ceil(size));
+  if (auroraScratch === undefined) {
+    auroraScratch = new OffscreenCanvas(s, s);
+  } else if (auroraScratch.width !== s || auroraScratch.height !== s) {
+    auroraScratch.width = s;
+    auroraScratch.height = s;
+  }
+  const ctx = auroraScratch.getContext('2d');
+  return ctx !== null ? { canvas: auroraScratch, ctx } : null;
+}
+
 function drawAurora(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
     p;
@@ -330,10 +353,24 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
     return;
   }
 
-  context.save();
+  // Render blurred aurora ribbons at quarter resolution into a cached OffscreenCanvas (~16× faster
+  // blur on 1080p/60fps exports), then upscale smoothly onto the rotated square.
   const blurPx = Math.round(minSide * 0.026 * blur);
-  context.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
-  context.globalCompositeOperation = 'screen';
+  const scratch = blurPx > 0 ? getAuroraScratch(D * 0.25) : null;
+  const target: BackdropContext = scratch !== null ? scratch.ctx : context;
+  if (scratch !== null) {
+    scratch.ctx.save();
+    scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    scratch.ctx.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
+    scratch.ctx.translate(scratch.canvas.width / 2, scratch.canvas.height / 2);
+    scratch.ctx.scale(scratch.canvas.width / D, scratch.canvas.height / D);
+    scratch.ctx.filter = `blur(${Math.max(0.5, blurPx * 0.25).toFixed(1)}px)`;
+    scratch.ctx.globalCompositeOperation = 'screen';
+  } else {
+    context.save();
+    context.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
+    context.globalCompositeOperation = 'screen';
+  }
 
   // Draw `count` organic billowing tapered ribbons fanning across the upper hemisphere of the square
   const segs = 22;
@@ -395,7 +432,7 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
 
     // Continuous spectral gradient across the ribbon width (transparent -> coral -> amber -> mint -> cyan -> cobalt -> transparent)
     const gradSpan = maxHalfW * (1.1 + 0.45 * spread);
-    const grad = context.createLinearGradient(
+    const grad = target.createLinearGradient(
       midX - midNx * gradSpan,
       midY - midNy * gradSpan,
       midX + midNx * gradSpan,
@@ -410,21 +447,32 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
     }
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
-    context.globalAlpha = clamp(ribbonAlpha * (0.68 + 0.28 * Math.sin(t * 0.6 + phase)), 0, 1);
-    context.fillStyle = grad;
-    context.beginPath();
-    context.moveTo(leftX[0], leftY[0]);
+    target.globalAlpha = clamp(ribbonAlpha * (0.68 + 0.28 * Math.sin(t * 0.6 + phase)), 0, 1);
+    target.fillStyle = grad;
+    target.beginPath();
+    target.moveTo(leftX[0], leftY[0]);
     for (let s = 1; s <= segs; s++) {
-      context.lineTo(leftX[s], leftY[s]);
+      target.lineTo(leftX[s], leftY[s]);
     }
     for (let s = segs; s >= 0; s--) {
-      context.lineTo(rightX[s], rightY[s]);
+      target.lineTo(rightX[s], rightY[s]);
     }
-    context.closePath();
-    context.fill();
+    target.closePath();
+    target.fill();
   }
-  context.filter = 'none';
-  context.restore();
+  if (scratch !== null) {
+    scratch.ctx.filter = 'none';
+    scratch.ctx.restore();
+    context.save();
+    context.globalCompositeOperation = 'screen';
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(scratch.canvas, -R, -R, D, D);
+    context.restore();
+  } else {
+    context.filter = 'none';
+    context.restore();
+  }
 }
 
 /**
@@ -536,6 +584,8 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
 /**
  * Rich organic multi-layer fluid gradient mesh in a full circumscribed rotated square:
  * deep ambient base blobs + luminous orbiting liquid-glass highlights.
+ * Uses smooth radial gradients directly (no expensive full-res Gaussian blur filter) so 1080p/60fps
+ * preview and export stay fast while `blur` still modulates orb softness and radius.
  */
 function drawMesh(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
@@ -543,14 +593,10 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
   context.fillStyle = baseColor;
   context.fillRect(0, 0, width, height);
 
-  const minSide = Math.min(width, height);
   const { D, R } = enterRotatedSquare(context, width, height, angle);
+  const softness = clamp(blur, 0.2, 2.0);
 
   context.save();
-  const blurPx = Math.round(minSide * 0.032 * Math.max(0, blur - 0.2));
-  if (blurPx > 0) {
-    context.filter = `blur(${blurPx}px)`;
-  }
   context.globalCompositeOperation = 'screen';
   context.globalAlpha = clamp(intensity * (0.5 + 0.5 * bloom) * (0.88 + 0.14 * kick), 0, 1);
 
@@ -560,7 +606,7 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
     const phase = i * 1.67 + 0.5 + seed * 0.91;
     const cx = R * 0.52 * spread * Math.sin(t * (0.32 + i * 0.065) + phase);
     const cy = R * 0.52 * spread * Math.cos(t * (0.27 + i * 0.055) + phase * 1.3);
-    const r = D * (0.36 + 0.07 * Math.sin(t * 0.48 + phase)) * scale;
+    const r = D * (0.36 + 0.07 * Math.sin(t * 0.48 + phase)) * scale * (0.85 + 0.15 * softness);
     const grad = context.createRadialGradient(
       cx - r * 0.14,
       cy - r * 0.14,
@@ -575,7 +621,6 @@ function drawMesh(context: BackdropContext, width: number, height: number, p: Dr
     context.fillStyle = grad;
     context.fillRect(-R, -R, D, D);
   }
-  context.filter = 'none';
   context.restore();
 }
 
@@ -617,9 +662,10 @@ function cubicTangent(
   };
 }
 
-let grainTile: HTMLCanvasElement | undefined;
+let grainTile: HTMLCanvasElement | OffscreenCanvas | undefined;
+const grainPatterns = new WeakMap<BackdropContext, CanvasPattern>();
 
-/** Deterministic subtle film grain stamped from a tiny cached 128×128 tile */
+/** Deterministic subtle film grain stamped from a tiny cached 128×128 tile (pattern cached per context) */
 function drawGrain(
   context: BackdropContext,
   width: number,
@@ -627,14 +673,20 @@ function drawGrain(
   time: number,
   amount: number,
 ): void {
-  if (typeof document === 'undefined') {
-    return;
-  }
   if (grainTile === undefined) {
-    const tile = document.createElement('canvas');
-    tile.width = 128;
-    tile.height = 128;
-    const gctx = tile.getContext('2d');
+    const tile =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(128, 128)
+        : typeof document !== 'undefined'
+        ? Object.assign(document.createElement('canvas'), { width: 128, height: 128 })
+        : undefined;
+    if (tile === undefined) {
+      return;
+    }
+    const gctx = tile.getContext('2d') as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D
+      | null;
     if (gctx === null) {
       return;
     }
@@ -651,9 +703,14 @@ function drawGrain(
     gctx.putImageData(img, 0, 0);
     grainTile = tile;
   }
-  const pattern = context.createPattern(grainTile, 'repeat');
-  if (pattern === null) {
-    return;
+  let pattern = grainPatterns.get(context);
+  if (pattern === undefined) {
+    const created = context.createPattern(grainTile, 'repeat');
+    if (created === null) {
+      return;
+    }
+    grainPatterns.set(context, created);
+    pattern = created;
   }
   const frame = Math.floor(time * 24);
   const ox = (frame * 37) % 128;

@@ -922,6 +922,26 @@ export class ClientWorkspace {
   }
 
   /**
+   * Restores a pre-batch snapshot atomically (items, layer groups, and full video state, including
+   * `undefined`) without pushing broken intermediate state onto the undo stack.
+   */
+  @action.bound restoreBatchSnapshot(snapshot: {
+    items: WorkspaceItem[];
+    layerGroups: LayerGroup[];
+    video: VideoProject | undefined;
+  }): void {
+    this.cropping = undefined;
+    this.sessionFrom = undefined;
+    this.sessionVideoFrom = undefined;
+    this.selection.clear();
+    this.clearBlockSelection();
+    this.items.replace(snapshot.items);
+    this.layerGroups.replace(snapshot.layerGroups);
+    this.video = snapshot.video;
+    this.store.saveSoon(this);
+  }
+
+  /**
    * A whole edit put in at once (cut to the beat): its camera stops, its layouts and its motions, as one
    * change to undo; nothing is selected after it
    */

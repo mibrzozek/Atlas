@@ -71,7 +71,7 @@
 //   cuts <workspace id> [{"width": 360, "from": 1}] --out <file.jpg>      the first frame, then per cut the last
 //                                             moment of a shot and the arrival of the next, then the last
 //                                             frame; 32 moments a sheet, from: the shot to start at
-//   contact <workspace id> [{"width": 360, "from": 1, "grid": true, "photos": [...], "month": 5, "orientation": "portrait"}] --out <file.jpg>
+//   contact <workspace id> [{"width": 360, "from": 1, "grid": true, "photos": [...], "month": 5, "orientation": "portrait", "group": "..."}] --out <file.jpg>
 //                                             each file alone, whole, numbered as timeline numbers its first photo
 //   verifySeams <workspace id> [{"loop": true, "width": 240}] [--out <seams.jpg>]   pixel RMSE across every cut
 //                                             and (with loop: true) end|start; writes comparison sheet when --out given
@@ -93,15 +93,15 @@
 //                                             A pan over all of a photo: {"photo": 12, "align": "start"},
 //                                             then a shot {"photo": 12, "align": "end", "arrival": "scroll"}
 //   addShot <workspace id> <after shot, 0: first> [{...}]   the same changes
-//   addMotion <workspace id> <kind> <[photos]|all> <start> [{"length", "strength", "speed", "stagger", "tag"}]
+//   addMotion <workspace id> <kind> <[photos]|all> <start> [{"length", "strength", "speed", "stagger", "hold", "tag"}]
 //                                             returns effectiveSpan and warns if stagger × count exceeds length
-//   setMotion <workspace id> <motion|tag> {"kind", "photos", "start", "length", "strength", "speed", "stagger", "tag"}
+//   setMotion <workspace id> <motion|tag> {"kind", "photos", "start", "length", "strength", "speed", "stagger", "hold", "tag"}
 //   setLayout <workspace id> <layout> {"length", "transition", "easing"}
-//   remove <workspace id> shot|layout|motion|sound <numbers|tags...>   motions also by kind: remove <id> motion pulse
+//   remove <workspace id> shot|layout|motion|sound <numbers|tags...>   tags on shot/motion; motions also by kind: remove <id> motion pulse
 //   move <workspace id> shot|layout <number> <to>
 //   setMusic <workspace id> {"start", "trim", "volume"}   trim: where in the song the video starts
 //   setSound <workspace id> <sound> {"at", "volume"}      a sound effect's start and volume; its new number
-//   setVideo <workspace id> {"fps": 30|60, "background": "#101010"}
+//   setVideo <workspace id> {"fps": 30|60, "background": "#101010", "backdrop": "aurora"|"topo"|"mesh"|{...}|null}
 //   undo <workspace id>, redo <workspace id>
 //
 // A command sent while Atlas is starting or reloading waits until it is ready (3 minutes at most, then
@@ -181,7 +181,10 @@ if (!method || method === 'help' || method === '--help' || method === '-h') {
 
 const looksLikeBrokenJson = (text) => {
   const t = text.trim();
-  return (t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']') && t.includes(':'));
+  return (
+    (t.startsWith('{') && t.endsWith('}') && t.includes(':')) ||
+    (t.startsWith('[{') && t.endsWith('}]') && t.includes(':'))
+  );
 };
 
 const args = rest.map((arg) => {

@@ -20,6 +20,7 @@ import {
   shotFrame,
   shotSettings,
   timelineWarnings,
+  validateTag,
 } from '../src/frontend/director/edits';
 
 // Three photos in a row and a title over them
@@ -323,10 +324,16 @@ describe('the Director edits', () => {
     expect(() => resolveBlock(blocks, 'missing', 'shot')).toThrow('No shot with tag "missing"');
 
     expect(shotSettings({ tag: '  outro  ' })).toEqual({ tag: 'outro' });
-    expect(motionChanges({ tag: 'grid-entrance', stagger: 0 }, places)).toEqual({
+    expect(motionChanges({ tag: 'grid-entrance', stagger: 0, hold: 1.2 }, places)).toEqual({
       tag: 'grid-entrance',
       stagger: 0,
+      hold: 1.2,
     });
+    expect(() => validateTag('', 'shot')).toThrow('non-empty');
+    expect(() => validateTag('   ', 'motion')).toThrow('non-empty');
+    expect(() => validateTag('2026', 'shot')).toThrow('numeric');
+    expect(() => validateTag('fade-in', 'motion')).toThrow('motion kind');
+    expect(validateTag('fade-in', 'shot')).toBe('fade-in');
 
     expect(motionSpanInfo(66, 0.35, 0)).toEqual({ effectiveSpan: 0.35 });
     const overflow = motionSpanInfo(66, 0.35, 0.08);

@@ -91,9 +91,22 @@ export const BackdropSettings = observer(
       });
     };
 
+    const toSixDigitHex = (color: string, fallback = '#0a0814'): string => {
+      const c = color.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(c)) {
+        return c;
+      }
+      if (/^#[0-9a-fA-F]{3}$/.test(c)) {
+        return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`;
+      }
+      return fallback;
+    };
+
     const resolved = backdrop !== undefined ? resolvedBackdropColors(backdrop) : undefined;
-    const activeColors = resolved?.colors ?? [...BACKDROP_PALETTE_DEFAULTS.wrapped.colors];
-    const activeBase = resolved?.baseColor ?? video.background;
+    const activeColors = (resolved?.colors ?? [...BACKDROP_PALETTE_DEFAULTS.wrapped.colors]).map(
+      (c) => toSixDigitHex(c, '#e85d75'),
+    );
+    const activeBase = toSixDigitHex(resolved?.baseColor ?? video.background);
 
     const setColorAt = (index: number, value: string) => {
       const nextColors = [...activeColors];
