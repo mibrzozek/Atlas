@@ -523,10 +523,128 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
   }
 }
 
+/** Cached heightfield buffer for Marching Squares topographic contours (zero GC per frame) */
+const TOPO_CELLS = 72;
+const TOPO_STRIDE = TOPO_CELLS + 1;
+const topoField = new Float32Array(TOPO_STRIDE * TOPO_STRIDE);
+
 /**
- * Animated luminous topographic contour bands in a full circumscribed rotated square:
- * layered soft glowing terrain bands + crisp harmonic elevation lines spanning edge-to-edge
- * at any angle (-180..180°).
+ * Traces all linearly interpolated Marching Squares contour segments for a single iso-level `level`
+ * into the active path of `ctx` over `[-R, R] × [-R, R]`.
+ */
+function traceContourLevel(
+  ctx: BackdropContext,
+  field: Float32Array,
+  cells: number,
+  R: number,
+  level: number,
+): void {
+  const stride = cells + 1;
+  const step = (R * 2) / cells;
+  const interp = (a: number, b: number) => {
+    const denom = b - a;
+    return Math.abs(denom) < 1e-6 ? 0.5 : clamp((level - a) / denom, 0, 1);
+  };
+
+  for (let j = 0; j < cells; j++) {
+    const y0 = -R + j * step;
+    const y1 = y0 + step;
+    const row0 = j * stride;
+    const row1 = row0 + stride;
+    for (let i = 0; i < cells; i++) {
+      const v0 = field[row0 + i]; // top-left
+      const v1 = field[row0 + i + 1]; // top-right
+      const v2 = field[row1 + i + 1]; // bottom-right
+      const v3 = field[row1 + i]; // bottom-left
+
+      const idx =
+        (v0 >= level ? 8 : 0) |
+        (v1 >= level ? 4 : 0) |
+        (v2 >= level ? 2 : 0) |
+        (v3 >= level ? 1 : 0);
+      if (idx === 0 || idx === 15) {
+        continue;
+      }
+
+      const x0 = -R + i * step;
+      const x1 = x0 + step;
+      // Edge midpoints: top (0), right (1), bottom (2), left (3)
+      const tx = x0 + interp(v0, v1) * step;
+      const ry = y0 + interp(v1, v2) * step;
+      const bx = x0 + interp(v3, v2) * step;
+      const ly = y0 + interp(v0, v3) * step;
+
+      switch (idx) {
+        case 1:
+        case 14:
+          ctx.moveTo(x0, ly);
+          ctx.lineTo(bx, y1);
+          break;
+        case 2:
+        case 13:
+          ctx.moveTo(bx, y1);
+          ctx.lineTo(x1, ry);
+          break;
+        case 3:
+        case 12:
+          ctx.moveTo(x0, ly);
+          ctx.lineTo(x1, ry);
+          break;
+        case 4:
+        case 11:
+          ctx.moveTo(tx, y0);
+          ctx.lineTo(x1, ry);
+          break;
+        case 5: {
+          const avg = 0.25 * (v0 + v1 + v2 + v3);
+          if (avg >= level) {
+            ctx.moveTo(x0, ly);
+            ctx.lineTo(tx, y0);
+            ctx.moveTo(bx, y1);
+            ctx.lineTo(x1, ry);
+          } else {
+            ctx.moveTo(x0, ly);
+            ctx.lineTo(bx, y1);
+            ctx.moveTo(tx, y0);
+            ctx.lineTo(x1, ry);
+          }
+          break;
+        }
+        case 6:
+        case 9:
+          ctx.moveTo(tx, y0);
+          ctx.lineTo(bx, y1);
+          break;
+        case 7:
+        case 8:
+          ctx.moveTo(x0, ly);
+          ctx.lineTo(tx, y0);
+          break;
+        case 10: {
+          const avg = 0.25 * (v0 + v1 + v2 + v3);
+          if (avg >= level) {
+            ctx.moveTo(x0, ly);
+            ctx.lineTo(bx, y1);
+            ctx.moveTo(tx, y0);
+            ctx.lineTo(x1, ry);
+          } else {
+            ctx.moveTo(x0, ly);
+            ctx.lineTo(tx, y0);
+            ctx.moveTo(bx, y1);
+            ctx.lineTo(x1, ry);
+          }
+          break;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Animated luminous topographic contour map in a full circumscribed rotated square:
+ * true 2D organic heightfield with two opposing tilted mountain peaks, a clean dark central valley,
+ * bioluminescent glowing ridge illumination along the valley slopes, and razor-sharp Marching Squares
+ * closed concentric contour isolines.
  */
 function drawTopo(context: BackdropContext, width: number, height: number, p: DrawParams): void {
   const { baseColor, colors, t, intensity, blur, count, scale, spread, angle, seed, kick, bloom } =
@@ -537,95 +655,168 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
   const minSide = Math.min(width, height);
   const { D, R } = enterRotatedSquare(context, width, height, angle);
 
-  context.save();
-  context.globalCompositeOperation = 'screen';
+  // 1. Evaluate 2D organic terrain heightfield on [-1, 1] × [-1, 1]
+  // In a 9:16 portrait frame, visible y spans ±0.87 and x spans ±0.49 of the circumscribed square.
+  // Push the two opposing tilted peaks into upper-left & lower-right so a clean dark diagonal valley
+  // frames center text and hero photos.
+  const p1x = -0.16 + 0.045 * Math.sin(t * 0.24 + seed);
+  const p1y = -0.66 + 0.035 * Math.cos(t * 0.21 + seed * 0.7);
+  const p2x = 0.18 + 0.045 * Math.cos(t * 0.22 + seed * 1.1);
+  const p2y = 0.68 + 0.035 * Math.sin(t * 0.19 + seed);
 
-  // Nebula glow pools
-  const g1 = context.createRadialGradient(
-    -R * (0.28 + 0.14 * Math.sin(t * 0.35 + seed)),
-    -R * (0.45 + 0.08 * Math.cos(t * 0.27 + seed)),
-    0,
-    -R * 0.28,
-    -R * 0.45,
-    D * 0.65,
-  );
-  g1.addColorStop(0, hexToRgba(colors[0], 0.34 * intensity * (0.55 + 0.45 * bloom)));
-  g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  context.fillStyle = g1;
-  context.fillRect(-R, -R, D, D);
+  // Tilt peaks along the diagonal for editorial cartographic flow
+  const cosA = Math.cos(-0.46);
+  const sinA = Math.sin(-0.46);
+  const peakRadius = 0.34 * Math.pow(scale, 0.55);
+  const inv2r2 = 1 / (2 * peakRadius * peakRadius);
+  const warpAmp = 0.165 * spread;
+  const warpFine = 0.048 * spread;
 
-  const g2 = context.createRadialGradient(
-    R * (0.34 + 0.12 * Math.cos(t * 0.31 + seed)),
-    R * (0.46 + 0.08 * Math.sin(t * 0.29 + seed)),
-    0,
-    R * 0.34,
-    R * 0.46,
-    D * 0.62,
-  );
-  g2.addColorStop(0, hexToRgba(colors[1 % colors.length], 0.3 * intensity));
-  g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  context.fillStyle = g2;
-  context.fillRect(-R, -R, D, D);
+  for (let j = 0; j <= TOPO_CELLS; j++) {
+    const ny = -1 + (2 * j) / TOPO_CELLS;
+    const rowOffset = j * TOPO_STRIDE;
+    for (let i = 0; i <= TOPO_CELLS; i++) {
+      const nx = -1 + (2 * i) / TOPO_CELLS;
+      // Two-octave domain-warped organic coordinates: creates authentic rocky lobes & flowing S-bends
+      const wx =
+        nx +
+        warpAmp *
+          (Math.sin(ny * 2.8 + t * 0.24 + seed) * 0.58 +
+            Math.cos((nx + ny) * 2.1 - t * 0.17 + seed * 1.3) * 0.42) +
+        warpFine * Math.sin(ny * 5.7 - nx * 3.4 + t * 0.31 + seed * 0.5);
+      const wy =
+        ny +
+        warpAmp *
+          (Math.cos(nx * 2.6 - t * 0.21 + seed * 0.8) * 0.58 +
+            Math.sin((nx - ny) * 2.3 + t * 0.19 + seed) * 0.42) +
+        warpFine * Math.cos(nx * 5.3 + ny * 3.9 - t * 0.27 + seed * 1.1);
 
-  const blurPx = Math.round(minSide * 0.006 * Math.max(0, blur - 0.5));
-  if (blurPx > 0) {
-    context.filter = `blur(${blurPx}px)`;
+      // Peak 1 (upper-left) in tilted local coords
+      const dx1 = wx - p1x;
+      const dy1 = wy - p1y;
+      const u1 = dx1 * cosA - dy1 * sinA;
+      const v1 = (dx1 * sinA + dy1 * cosA) * 1.36;
+      const h1 = Math.exp(-(u1 * u1 + v1 * v1) * inv2r2);
+
+      // Peak 2 (lower-right) in tilted local coords
+      const dx2 = wx - p2x;
+      const dy2 = wy - p2y;
+      const u2 = dx2 * cosA - dy2 * sinA;
+      const v2 = (dx2 * sinA + dy2 * cosA) * 1.3;
+      const h2 = Math.exp(-(u2 * u2 + v2 * v2) * inv2r2);
+
+      // Subtle asymmetric terrain shelf undulation
+      const ripple =
+        0.026 *
+        spread *
+        Math.sin(wx * 4.8 - wy * 3.2 + t * 0.28 + seed) *
+        Math.cos(wx * 2.4 + wy * 4.1 - t * 0.19);
+
+      topoField[rowOffset + i] = clamp(Math.max(h1, h2) + ripple, 0, 1);
+    }
   }
 
-  const lineAlpha = clamp((0.35 + 0.48 * bloom) * intensity * (1 + 0.15 * kick), 0, 1);
-  const steps = 40;
-  const lineColor = colors[2 % colors.length] ?? colors[0];
-  const fillColor = colors[0];
+  const cPrimary = colors[0];
+  const cMid = colors[1 % colors.length] ?? cPrimary;
+  const cBright = colors[2 % colors.length] ?? cMid;
+  const glowStrength = clamp((0.52 + 0.48 * bloom) * intensity * (1 + 0.15 * kick), 0, 1.45);
 
-  const drawFamily = (anchorY: number, dir: number, familyCount: number) => {
-    for (let i = 0; i < familyCount; i++) {
-      const f = i / Math.max(1, familyCount - 1);
-      const pts: Array<{ x: number; y: number }> = [];
-      for (let s = 0; s <= steps; s++) {
-        const u = s / steps;
-        const x = -R * 1.05 + u * D * 1.05;
-        const wave =
-          (Math.sin(u * Math.PI * 2.4 + t * 0.62 + i * 0.3 + seed) * D * 0.036 +
-            Math.cos(u * Math.PI * 4.1 - t * 0.44 + i * 0.21 + seed) * D * 0.017 +
-            Math.sin(u * Math.PI * 6.3 + t * 0.28 - i * 0.15) * D * 0.007) *
-          spread;
-        const y = anchorY + dir * (i * D * 0.026 * scale) + wave;
-        pts.push({ x, y });
-      }
+  // 2. Directional bioluminescent ridge-light pass on quarter-res cached OffscreenCanvas
+  // Luminous glow blazes along the inner valley-facing slopes while outer corners stay moody & dark
+  const glowBlurPx = Math.round(minSide * 0.03 * Math.max(0.25, blur));
+  const scratch = getAuroraScratch(D * 0.25);
+  const glowCtx: BackdropContext = scratch !== null ? scratch.ctx : context;
+  if (scratch !== null) {
+    scratch.ctx.save();
+    scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    scratch.ctx.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
+    scratch.ctx.translate(scratch.canvas.width / 2, scratch.canvas.height / 2);
+    scratch.ctx.scale(scratch.canvas.width / D, scratch.canvas.height / D);
+    scratch.ctx.filter = `blur(${Math.max(1.5, glowBlurPx * 0.25).toFixed(1)}px)`;
+    scratch.ctx.globalCompositeOperation = 'screen';
+  } else {
+    context.save();
+    context.globalCompositeOperation = 'screen';
+  }
 
-      // Soft translucent elevation fill under the outermost contours for dimensional depth
-      if (i % 2 === 0) {
-        context.fillStyle = hexToRgba(fillColor, lineAlpha * 0.065 * (1 - f * 0.6));
-        context.beginPath();
-        context.moveTo(pts[0].x, anchorY - dir * D * 0.15);
-        for (const pt of pts) {
-          context.lineTo(pt.x, pt.y);
-        }
-        context.lineTo(pts[pts.length - 1].x, anchorY - dir * D * 0.15);
-        context.closePath();
-        context.fill();
-      }
-
-      // Crisp glowing contour ridge
-      context.strokeStyle = hexToRgba(
-        i % 3 === 0 ? colors[0] : lineColor,
-        lineAlpha * (1 - f * 0.58),
-      );
-      context.lineWidth = Math.max(1, minSide * (0.0032 - f * 0.001) * scale);
-      context.beginPath();
-      for (let s = 0; s < pts.length; s++) {
-        if (s === 0) {
-          context.moveTo(pts[s].x, pts[s].y);
-        } else {
-          context.lineTo(pts[s].x, pts[s].y);
-        }
-      }
-      context.stroke();
-    }
+  // Valley-facing atmospheric glow pools hugging the cliff edges (not flooding the dark center)
+  const drawRidgePool = (px: number, py: number, color: string, alpha: number) => {
+    const cx = px * R;
+    const cy = py * R;
+    const rad = D * 0.34 * Math.pow(scale, 0.35);
+    const g = glowCtx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(12, rad));
+    g.addColorStop(0, hexToRgba(color, alpha));
+    g.addColorStop(0.55, hexToRgba(color, alpha * 0.32));
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    glowCtx.fillStyle = g;
+    glowCtx.fillRect(-R, -R, D, D);
   };
-  drawFamily(-R * 0.58, 1, count);
-  drawFamily(R * 0.58, -1, Math.max(2, count - 1));
-  context.filter = 'none';
+  drawRidgePool(p1x + 0.22, p1y + 0.26, cPrimary, clamp(0.42 * glowStrength, 0, 0.92));
+  drawRidgePool(p2x - 0.22, p2y - 0.26, cMid, clamp(0.4 * glowStrength, 0, 0.92));
+
+  // Luminous ridge bands riding the exact valley-facing slopes (iso-levels 0.22, 0.33, 0.43)
+  // Using a diagonal linear gradient so the inner valley walls glow intensely while far edges stay dark
+  glowCtx.lineCap = 'round';
+  glowCtx.lineJoin = 'round';
+  const ridgeBands: Array<{ level: number; width: number; color: string; alpha: number }> = [
+    { level: 0.22, width: minSide * 0.068, color: cPrimary, alpha: 0.48 },
+    { level: 0.33, width: minSide * 0.048, color: cMid, alpha: 0.72 },
+    { level: 0.42, width: minSide * 0.022, color: cBright, alpha: 0.65 },
+  ];
+  for (const band of ridgeBands) {
+    const dirGrad = glowCtx.createLinearGradient(-R * 0.5, -R * 0.95, R * 0.5, R * 0.95);
+    dirGrad.addColorStop(0, hexToRgba(band.color, clamp(band.alpha * 0.22 * glowStrength, 0, 1)));
+    dirGrad.addColorStop(0.32, hexToRgba(band.color, clamp(band.alpha * glowStrength, 0, 0.98)));
+    dirGrad.addColorStop(0.5, hexToRgba(band.color, clamp(band.alpha * 0.15 * glowStrength, 0, 1)));
+    dirGrad.addColorStop(0.68, hexToRgba(band.color, clamp(band.alpha * glowStrength, 0, 0.98)));
+    dirGrad.addColorStop(1, hexToRgba(band.color, clamp(band.alpha * 0.22 * glowStrength, 0, 1)));
+    glowCtx.beginPath();
+    traceContourLevel(glowCtx, topoField, TOPO_CELLS, R, band.level);
+    glowCtx.strokeStyle = dirGrad;
+    glowCtx.lineWidth = band.width;
+    glowCtx.stroke();
+  }
+
+  if (scratch !== null) {
+    scratch.ctx.filter = 'none';
+    scratch.ctx.restore();
+    context.save();
+    context.globalCompositeOperation = 'screen';
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(scratch.canvas, -R, -R, D, D);
+    context.restore();
+  } else {
+    context.restore();
+  }
+
+  // 3. Razor-sharp vector cartography isolines (no blur: crisp illuminated silk contour rings)
+  context.save();
+  context.globalCompositeOperation = 'screen';
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+
+  const lineCount = Math.round(count) + 5; // count 2..12 -> 7..17 nested contour rings
+  const minLevel = 0.16;
+  const maxLevel = 0.94;
+  const baseLineAlpha = clamp((0.42 + 0.48 * bloom) * intensity * (1 + 0.12 * kick), 0, 1);
+  const baseLineWidth = Math.max(0.9, minSide * 0.00115);
+
+  for (let l = 0; l < lineCount; l++) {
+    const frac = l / Math.max(1, lineCount - 1);
+    const level = lerp(minLevel, maxLevel, frac);
+    // Mid-slope valley-edge rings glow brightest; inner summit & outer valley fade subtly
+    const ridgeWeight = Math.exp(-Math.pow((level - 0.36) / 0.25, 2));
+    const alpha = clamp(baseLineAlpha * (0.34 + 0.62 * ridgeWeight), 0, 0.95);
+    const color = level < 0.26 ? cMid : cBright;
+
+    context.beginPath();
+    traceContourLevel(context, topoField, TOPO_CELLS, R, level);
+    context.strokeStyle = hexToRgba(color, alpha);
+    context.lineWidth = baseLineWidth * (0.85 + 0.45 * ridgeWeight);
+    context.stroke();
+  }
+
   context.restore();
 }
 
