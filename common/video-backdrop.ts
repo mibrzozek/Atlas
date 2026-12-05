@@ -524,13 +524,14 @@ function drawAurora(context: BackdropContext, width: number, height: number, p: 
 }
 
 /** Cached heightfield buffer for Marching Squares topographic contours (zero GC per frame) */
-const TOPO_CELLS = 72;
+const TOPO_CELLS = 104;
 const TOPO_STRIDE = TOPO_CELLS + 1;
 const topoField = new Float32Array(TOPO_STRIDE * TOPO_STRIDE);
 
 /**
- * Traces all linearly interpolated Marching Squares contour segments for a single iso-level `level`
- * into the active path of `ctx` over `[-R, R] × [-R, R]`.
+ * Traces all Marching Squares contours for a single iso-level `level`, stitches adjacent cell
+ * crossings by exact integer grid-edge ID into continuous polylines, applies one gentle midpoint
+ * relaxation pass, and emits C1-smooth quadratic Bézier splines into `ctx` (zero faceting or kinks).
  */
 function traceContourLevel(
   ctx: BackdropContext,
@@ -541,9 +542,39 @@ function traceContourLevel(
 ): void {
   const stride = cells + 1;
   const step = (R * 2) / cells;
+  const vertOffset = cells * stride;
   const interp = (a: number, b: number) => {
     const denom = b - a;
     return Math.abs(denom) < 1e-6 ? 0.5 : clamp((level - a) / denom, 0, 1);
+  };
+
+  // Adjacency map from exact integer edge ID -> connected neighbor edge IDs (at most 2)
+  const edgeX = new Map<number, number>();
+  const edgeY = new Map<number, number>();
+  const adj = new Map<number, number[]>();
+
+  const addSeg = (eA: number, ax: number, ay: number, eB: number, bx: number, by: number) => {
+    if (eA === eB) {
+      return;
+    }
+    edgeX.set(eA, ax);
+    edgeY.set(eA, ay);
+    edgeX.set(eB, bx);
+    edgeY.set(eB, by);
+    let listA = adj.get(eA);
+    if (listA === undefined) {
+      listA = [eB];
+      adj.set(eA, listA);
+    } else {
+      listA.push(eB);
+    }
+    let listB = adj.get(eB);
+    if (listB === undefined) {
+      listB = [eA];
+      adj.set(eB, listB);
+    } else {
+      listB.push(eA);
+    }
   };
 
   for (let j = 0; j < cells; j++) {
@@ -551,6 +582,10 @@ function traceContourLevel(
     const y1 = y0 + step;
     const row0 = j * stride;
     const row1 = row0 + stride;
+    const hRow0 = j * cells;
+    const hRow1 = (j + 1) * cells;
+    const vRow = vertOffset + j * stride;
+
     for (let i = 0; i < cells; i++) {
       const v0 = field[row0 + i]; // top-left
       const v1 = field[row0 + i + 1]; // top-right
@@ -568,7 +603,12 @@ function traceContourLevel(
 
       const x0 = -R + i * step;
       const x1 = x0 + step;
-      // Edge midpoints: top (0), right (1), bottom (2), left (3)
+      // Unique integer IDs for the 4 cell edges: top, right, bottom, left
+      const eT = hRow0 + i;
+      const eB = hRow1 + i;
+      const eL = vRow + i;
+      const eR = vRow + i + 1;
+
       const tx = x0 + interp(v0, v1) * step;
       const ry = y0 + interp(v1, v2) * step;
       const bx = x0 + interp(v3, v2) * step;
@@ -577,65 +617,157 @@ function traceContourLevel(
       switch (idx) {
         case 1:
         case 14:
-          ctx.moveTo(x0, ly);
-          ctx.lineTo(bx, y1);
+          addSeg(eL, x0, ly, eB, bx, y1);
           break;
         case 2:
         case 13:
-          ctx.moveTo(bx, y1);
-          ctx.lineTo(x1, ry);
+          addSeg(eB, bx, y1, eR, x1, ry);
           break;
         case 3:
         case 12:
-          ctx.moveTo(x0, ly);
-          ctx.lineTo(x1, ry);
+          addSeg(eL, x0, ly, eR, x1, ry);
           break;
         case 4:
         case 11:
-          ctx.moveTo(tx, y0);
-          ctx.lineTo(x1, ry);
+          addSeg(eT, tx, y0, eR, x1, ry);
           break;
         case 5: {
           const avg = 0.25 * (v0 + v1 + v2 + v3);
           if (avg >= level) {
-            ctx.moveTo(x0, ly);
-            ctx.lineTo(tx, y0);
-            ctx.moveTo(bx, y1);
-            ctx.lineTo(x1, ry);
+            addSeg(eL, x0, ly, eT, tx, y0);
+            addSeg(eB, bx, y1, eR, x1, ry);
           } else {
-            ctx.moveTo(x0, ly);
-            ctx.lineTo(bx, y1);
-            ctx.moveTo(tx, y0);
-            ctx.lineTo(x1, ry);
+            addSeg(eL, x0, ly, eB, bx, y1);
+            addSeg(eT, tx, y0, eR, x1, ry);
           }
           break;
         }
         case 6:
         case 9:
-          ctx.moveTo(tx, y0);
-          ctx.lineTo(bx, y1);
+          addSeg(eT, tx, y0, eB, bx, y1);
           break;
         case 7:
         case 8:
-          ctx.moveTo(x0, ly);
-          ctx.lineTo(tx, y0);
+          addSeg(eL, x0, ly, eT, tx, y0);
           break;
         case 10: {
           const avg = 0.25 * (v0 + v1 + v2 + v3);
           if (avg >= level) {
-            ctx.moveTo(x0, ly);
-            ctx.lineTo(bx, y1);
-            ctx.moveTo(tx, y0);
-            ctx.lineTo(x1, ry);
+            addSeg(eL, x0, ly, eB, bx, y1);
+            addSeg(eT, tx, y0, eR, x1, ry);
           } else {
-            ctx.moveTo(x0, ly);
-            ctx.lineTo(tx, y0);
-            ctx.moveTo(bx, y1);
-            ctx.lineTo(x1, ry);
+            addSeg(eL, x0, ly, eT, tx, y0);
+            addSeg(eB, bx, y1, eR, x1, ry);
           }
           break;
         }
       }
+    }
+  }
+
+  // Stitch edge graph into ordered polylines (open chains first, then closed loops)
+  const visited = new Set<number>();
+  const drawChain = (chain: number[], closed: boolean) => {
+    const n = chain.length;
+    if (n < 2) {
+      return;
+    }
+    const xs = new Float64Array(n);
+    const ys = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      xs[k] = edgeX.get(chain[k]) ?? 0;
+      ys[k] = edgeY.get(chain[k]) ?? 0;
+    }
+    // 2 gentle [0.25, 0.5, 0.25] relaxation passes remove any sub-cell grid aliasing
+    if (n >= 3) {
+      const rx = new Float64Array(n);
+      const ry = new Float64Array(n);
+      for (let pass = 0; pass < 2; pass++) {
+        for (let k = 0; k < n; k++) {
+          if (!closed && (k === 0 || k === n - 1)) {
+            rx[k] = xs[k];
+            ry[k] = ys[k];
+          } else {
+            const prev = (k - 1 + n) % n;
+            const next = (k + 1) % n;
+            rx[k] = 0.25 * xs[prev] + 0.5 * xs[k] + 0.25 * xs[next];
+            ry[k] = 0.25 * ys[prev] + 0.5 * ys[k] + 0.25 * ys[next];
+          }
+        }
+        xs.set(rx);
+        ys.set(ry);
+      }
+    }
+    // Emit C1-smooth continuous quadratic Bézier spline through segment midpoints
+    if (closed && n >= 3) {
+      const startX = 0.5 * (xs[n - 1] + xs[0]);
+      const startY = 0.5 * (ys[n - 1] + ys[0]);
+      ctx.moveTo(startX, startY);
+      for (let k = 0; k < n; k++) {
+        const next = (k + 1) % n;
+        ctx.quadraticCurveTo(xs[k], ys[k], 0.5 * (xs[k] + xs[next]), 0.5 * (ys[k] + ys[next]));
+      }
+      ctx.closePath();
+    } else if (n >= 3) {
+      ctx.moveTo(xs[0], ys[0]);
+      for (let k = 1; k < n - 1; k++) {
+        ctx.quadraticCurveTo(xs[k], ys[k], 0.5 * (xs[k] + xs[k + 1]), 0.5 * (ys[k] + ys[k + 1]));
+      }
+      ctx.lineTo(xs[n - 1], ys[n - 1]);
+    } else {
+      ctx.moveTo(xs[0], ys[0]);
+      ctx.lineTo(xs[1], ys[1]);
+    }
+  };
+
+  const walk = (start: number) => {
+    const chain: number[] = [start];
+    visited.add(start);
+    let prev = -1;
+    let curr: number | undefined = start;
+    let closed = false;
+    while (curr !== undefined) {
+      const neighbors = adj.get(curr);
+      if (neighbors === undefined) {
+        break;
+      }
+      let next: number | undefined;
+      for (let m = 0; m < neighbors.length; m++) {
+        const cand = neighbors[m];
+        if (cand === prev) {
+          continue;
+        }
+        if (cand === start && chain.length >= 3) {
+          closed = true;
+          next = undefined;
+          break;
+        }
+        if (!visited.has(cand)) {
+          next = cand;
+          break;
+        }
+      }
+      if (next === undefined) {
+        break;
+      }
+      visited.add(next);
+      chain.push(next);
+      prev = curr;
+      curr = next;
+    }
+    drawChain(chain, closed);
+  };
+
+  // Start open boundary chains from degree-1 endpoints first
+  for (const [edgeId, neighbors] of adj) {
+    if (!visited.has(edgeId) && neighbors.length === 1) {
+      walk(edgeId);
+    }
+  }
+  // Then walk all remaining closed contour loops
+  for (const edgeId of adj.keys()) {
+    if (!visited.has(edgeId)) {
+      walk(edgeId);
     }
   }
 }
