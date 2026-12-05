@@ -333,6 +333,35 @@ describe('layouts, like the views of the Library', () => {
     expect(new Set(arranged.map((i) => Math.round(i.y))).size).toBe(3);
   });
 
+  it('keeps photo sizes stable when shuffling a rows arrangement repeatedly', () => {
+    const aspects = [1.5, 0.67, 1.33, 0.75, 1.0, 1.78];
+    let items = Array.from({ length: 24 }, (_, i) => ({
+      ...item(`${i}`, i * 300, 0, i, 200),
+      imageAspect: aspects[i % aspects.length],
+      width: 200 * aspects[i % aspects.length],
+    }));
+    const ids = new Set(items.map((i) => i.id));
+    const medianHeight = (list: typeof items) => {
+      const sorted = list.map((i) => i.height).sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    items = arrangeItems(items, ids, 'rows', 4, { gap: 18 }) as typeof items;
+    const startHeight = medianHeight(items);
+    expect(startHeight).toBeGreaterThanOrEqual(195);
+    expect(startHeight).toBeLessThanOrEqual(205);
+
+    // Shuffle 25 times in a row (different deterministic order each click)
+    for (let step = 0; step < 25; step++) {
+      const order = [...ids].sort(
+        (a, b) => ((Number(a) * 17 + step * 31) % 24) - ((Number(b) * 17 + step * 31) % 24),
+      );
+      items = arrangeItems(items, ids, 'rows', 4, { gap: 18, order }) as typeof items;
+    }
+    const endHeight = medianHeight(items);
+    expect(endHeight).toBeGreaterThanOrEqual(startHeight * 0.96);
+    expect(endHeight).toBeLessThanOrEqual(startHeight * 1.04);
+  });
+
   it('fills rows and columns out to every edge of the block when asked to', () => {
     // Photos of mixed shapes, the last row or column shorter than the others
     const items = Array.from({ length: 11 }, (_, i) => ({

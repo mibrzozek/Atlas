@@ -604,28 +604,48 @@ export function arrangeItems(
   // arrangement of what is already in such cells (a shuffle) would make them larger
   const cellAspect = kind === 'grid' && options.crop !== undefined ? CROP_ASPECTS[options.crop] : 1;
   const cell = median(chosen.map((item) => Math.max(item.width, item.height * cellAspect)));
-  const layoutOf = (n: number): WorkspaceLayout =>
+  const layoutOf = (n: number, scale = 1): WorkspaceLayout =>
     kind === 'rows'
-      ? { kind, gap, rowHeight, width: Math.max(total / n - gap, widest) }
+      ? {
+          kind,
+          gap,
+          rowHeight: rowHeight * scale,
+          width: Math.max(
+            ((total - chosen.length * gap) * scale + chosen.length * gap) / n - gap,
+            widest * scale,
+          ),
+        }
       : kind === 'columns'
       ? { kind, gap, columns: n, columnWidth }
       : { kind, gap, columns: n, cell, crop: options.crop };
   const wanted = Math.max(1, Math.round(count));
+  let chosenCount = wanted;
   let rects = layOut(shapes, bounds, layoutOf(wanted));
   if (options.even && kind === 'grid') {
-    rects = layOut(shapes, bounds, layoutOf(evenGridColumns(chosen.length, wanted)));
+    chosenCount = evenGridColumns(chosen.length, wanted);
+    rects = layOut(shapes, bounds, layoutOf(chosenCount));
   } else if (options.even && kind !== 'grid' && hasLoneImage(rects, kind)) {
     // The count nearest the one asked for that leaves no image alone, if there is one: tried outwards
     // from it, one by one
     for (let step = 1; step < Math.max(wanted, chosen.length); step++) {
-      const tried = [wanted - step, wanted + step]
+      const candidate = [wanted - step, wanted + step]
         .filter((n) => n >= 1 && n <= chosen.length)
-        .map((n) => layOut(shapes, bounds, layoutOf(n)))
-        .find((rectsOf) => !hasLoneImage(rectsOf, kind));
-      if (tried !== undefined) {
-        rects = tried;
+        .map((n) => ({ n, rectsOf: layOut(shapes, bounds, layoutOf(n)) }))
+        .find(({ rectsOf }) => !hasLoneImage(rectsOf, kind));
+      if (candidate !== undefined) {
+        chosenCount = candidate.n;
+        rects = candidate.rectsOf;
         break;
       }
+    }
+  }
+  // `layOut` for rows always scales full rows down (`factor = width / rowWidth < 1`), so repeated
+  // row arrangements (e.g. clicking Shuffle) would otherwise shrink the selection every time.
+  // Compensate once so the resulting median row height matches the input `rowHeight`.
+  if (kind === 'rows' && rowHeight > 0) {
+    const actualHeight = median(rects.map((r) => r.height));
+    if (actualHeight > 0 && Math.abs(actualHeight - rowHeight) >= 0.5) {
+      rects = layOut(shapes, bounds, layoutOf(chosenCount, rowHeight / actualHeight));
     }
   }
   if (options.fill && kind !== 'grid') {
