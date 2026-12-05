@@ -922,23 +922,28 @@ export class ClientWorkspace {
   }
 
   /**
-   * Restores a pre-batch snapshot atomically (items, layer groups, and full video state, including
-   * `undefined`) without pushing broken intermediate state onto the undo stack.
+   * A way back to all of it as it is now: its objects, groups and video, and what can be undone and redone,
+   * so that nothing is left of what was done meanwhile (a `batch` of the Director that failed half-way)
    */
-  @action.bound restoreBatchSnapshot(snapshot: {
-    items: WorkspaceItem[];
-    layerGroups: LayerGroup[];
-    video: VideoProject | undefined;
-  }): void {
-    this.cropping = undefined;
-    this.sessionFrom = undefined;
-    this.sessionVideoFrom = undefined;
-    this.selection.clear();
-    this.clearBlockSelection();
-    this.items.replace(snapshot.items);
-    this.layerGroups.replace(snapshot.layerGroups);
-    this.video = snapshot.video;
-    this.store.saveSoon(this);
+  checkpoint(): () => void {
+    const items = this.items.slice();
+    const layerGroups = this.layerGroups.slice();
+    const { video } = this;
+    const history = this.history.slice();
+    const future = this.future.slice();
+    return action(() => {
+      this.cropping = undefined;
+      this.sessionFrom = undefined;
+      this.sessionVideoFrom = undefined;
+      this.selection.clear();
+      this.clearBlockSelection();
+      this.items.replace(items);
+      this.layerGroups.replace(layerGroups);
+      this.video = video;
+      this.history.splice(0, this.history.length, ...history);
+      this.future.splice(0, this.future.length, ...future);
+      this.store.saveSoon(this);
+    });
   }
 
   /**

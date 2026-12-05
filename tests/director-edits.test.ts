@@ -236,6 +236,14 @@ describe('the Director edits', () => {
     expect(() => parseBatchSteps([['batch', []]])).toThrow('not inside batch');
     expect(() => parseBatchSteps([['save', 'ws1', 'phone']])).toThrow('not inside batch');
     expect(() => parseBatchSteps([['music', 'ws1', 'song.mp3']])).toThrow('not inside batch');
+    // Given a folder by the main process: from a batch it would be one of the caller's
+    expect(() => parseBatchSteps([['clip', 'ws1', 0, 2, 'phone', 'D:/Photos']])).toThrow(
+      'not inside batch',
+    );
+    // Could not be put back when a later step fails
+    for (const method of ['create', 'duplicate', 'deleteWorkspace']) {
+      expect(() => parseBatchSteps([[method, 'ws1']])).toThrow('not inside batch');
+    }
     expect(() => parseBatchSteps([123])).toThrow('Step 1');
   });
 

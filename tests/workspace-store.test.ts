@@ -1157,6 +1157,37 @@ describe('WorkspaceStore', () => {
     expect(workspace.video!.camera).toHaveLength(0);
   });
 
+  it('goes back to a checkpoint with everything, also what can be undone', async () => {
+    const { store } = setup();
+    const workspace = await store.create([{ label: 'Film', images: images('a', 'b') }]);
+    runInAction(() => {
+      workspace.startVideo({ x: 0, y: 0, width: 1000, height: 1000 });
+      workspace.addCameraStop({ x: 0, y: 0, width: 90, height: 160 });
+      workspace.setVideoOptions({ background: '#123456' });
+    });
+    const { video } = workspace;
+    const items = workspace.items.slice();
+    const goBack = workspace.checkpoint();
+    // Several steps, as of a batch that fails at its last
+    runInAction(() => {
+      workspace.applySceneAndCamera(
+        items.slice(0, 1),
+        [{ id: 'g', name: 'Half-built', isLocked: true }],
+        [],
+      );
+      workspace.setVideoOptions({ fps: 60, background: '#ffffff' });
+      workspace.addMotion('jiggle', ['a'], 0);
+    });
+    goBack();
+    expect(workspace.video).toBe(video);
+    expect(workspace.items.slice()).toEqual(items);
+    expect(workspace.layerGroups.slice()).toEqual([]);
+    // The next undo takes back what was done before it, never something of the steps in between
+    runInAction(() => workspace.undo());
+    expect(workspace.video!.camera).toHaveLength(0);
+    expect(workspace.items.slice()).toEqual(items);
+  });
+
   it('does not shift locked camera stops when switching layouts, and undoes multi-step scale sessions cleanly', async () => {
     const { store } = setup();
     const workspace = await store.create([{ label: 'Film', images: images('a', 'b') }]);

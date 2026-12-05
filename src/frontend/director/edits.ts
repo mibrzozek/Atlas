@@ -582,8 +582,22 @@ export interface BatchStep {
   args: unknown[];
 }
 
-/** Commands whose file paths are checked by the main process, or that cannot nest inside `batch` */
-const NON_BATCH_COMMANDS = new Set(['batch', 'music', 'sound', 'save', 'addAsset']);
+/**
+ * Commands `batch` does not take: those whose file or folder the main process checks (called from here,
+ * they would take any path), and those that make or delete a whole workspace, which a batch that fails
+ * could not put back
+ */
+const NON_BATCH_COMMANDS = new Set([
+  'batch',
+  'music',
+  'sound',
+  'save',
+  'clip',
+  'addAsset',
+  'create',
+  'duplicate',
+  'deleteWorkspace',
+]);
 const MAX_BATCH_STEPS = 500;
 
 /** Validates a `batch` list of either `{ method, args? }` objects or `[method, ...args]` tuples */

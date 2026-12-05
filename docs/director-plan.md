@@ -69,7 +69,7 @@ never code, and calls the stores and entities the buttons call:
 | `photosInfo <id>` | Metadata per photo layer: `n`, `fileId`, basename `name`, `aspect`, bounds, `group`, `isCopy` |
 | `deleteItems <id> [photos…]` / `deleteWorkspace <id>` | Removes workspace layers or a workspace (never touches photo files on disk) |
 | `zoomChain <id> <spec>` | Declaratively builds a continuous zero-pause nested zoom-out (`common/zoom-chain.ts`): auto-clusters, relay bridges, optional infinite loop, full-frame wide photos, locked groups & shots, in one atomic undo step |
-| `batch <steps>` | Runs up to 500 renderer commands sequentially in one IPC round-trip (blocks nested `batch` and main-process-guarded `music`/`sound`/`save`) |
+| `batch <steps>` | Runs up to 500 commands one after another in one call. When a step fails, every workspace they touched is put back as it was, with what could be undone on it (`ClientWorkspace.checkpoint`). Not in it: `batch` itself, what the main process checks a file or folder for (`music`, `sound`, `save`, `clip`, `addAsset`), and what makes or deletes a whole workspace (`create`, `duplicate`, `deleteWorkspace`) |
 | `shuffle <id> <seed>` | The same arrangement with the photos in another order (one undo step) |
 | `title <id> <text> [line] [colors]` | A title, a line under it, and a sheet behind everything |
 | `video <id> [9:16\|4:5\|1:1\|16:9]` | Starts the video, in that format |

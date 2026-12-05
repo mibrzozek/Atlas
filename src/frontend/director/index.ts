@@ -2804,66 +2804,29 @@ export function installDirector(rootStore: RootStore): void {
     },
 
     /**
-     * Runs a list of renderer commands sequentially in one IPC round-trip.
-     * Rejects main-process-mediated commands (`save`, `clip`, `music`, `sound`, `addAsset`, `batch`)
-     * so directory confinement in `src/director/main.ts` can never be bypassed.
-     * Pre-validates all command names and snapshots touched workspaces before running, rolling back
-     * atomically (items, layerGroups, and full video state) if any step fails.
+     * Runs a list of commands one after another in one call (which ones it takes: `parseBatchSteps`).
+     * When a step fails, every workspace they touched is put back as it was before the first, with what
+     * could be undone on it (`ClientWorkspace.checkpoint`).
      */
     batch: async (rawSteps: unknown) => {
-      const MAIN_MEDIATED = new Set(['save', 'clip', 'music', 'sound', 'addAsset', 'batch']);
       const steps = parseBatchSteps(rawSteps);
-      for (let i = 0; i < steps.length; i++) {
-        const { method } = steps[i];
-        if (MAIN_MEDIATED.has(method)) {
-          throw new Error(
-            `Step ${i + 1} (${method}): "${method}" must be called directly (not inside batch)`,
-          );
-        }
+      steps.forEach(({ method }, i) => {
         if (!Object.prototype.hasOwnProperty.call(commands, method)) {
           throw new Error(`Step ${i + 1} (${method}): No such command: ${method}`);
         }
-      }
-      const snapshots = new Map<
-        ClientWorkspace,
-        {
-          items: WorkspaceItem[];
-          layerGroups: LayerGroup[];
-          video: VideoProject | undefined;
-        }
-      >();
-      const snapshotWorkspace = (maybeId: unknown) => {
-        if (typeof maybeId !== 'string') {
-          return;
-        }
-        const ws = workspaceStore.workspaceList.find((w) => w.id === maybeId);
-        if (ws !== undefined && !snapshots.has(ws)) {
-          snapshots.set(ws, {
-            items: ws.items.slice(),
-            layerGroups: ws.layerGroups.slice(),
-            video:
-              ws.video !== undefined
-                ? {
-                    ...ws.video,
-                    camera: ws.video.camera.slice(),
-                    layouts: ws.video.layouts.slice(),
-                    motions: ws.video.motions.slice(),
-                    sounds: ws.video.sounds?.slice(),
-                  }
-                : undefined,
-          });
-        }
-      };
+      });
+      const waysBack = new Map<ClientWorkspace, () => void>();
       const results: unknown[] = [];
       for (let i = 0; i < steps.length; i++) {
         const { method, args } = steps[i];
-        snapshotWorkspace(args[0]);
+        const workspace = workspaceStore.workspaceList.find((w) => w.id === args[0]);
+        if (workspace !== undefined && !waysBack.has(workspace)) {
+          waysBack.set(workspace, workspace.checkpoint());
+        }
         try {
           results.push(await commands[method](...args));
         } catch (e) {
-          for (const [ws, snap] of snapshots) {
-            ws.restoreBatchSnapshot(snap);
-          }
+          waysBack.forEach((goBack) => goBack());
           const msg = e instanceof Error ? e.message : String(e);
           throw new Error(`Step ${i + 1} (${method}) failed (rolled back): ${msg}`);
         }
