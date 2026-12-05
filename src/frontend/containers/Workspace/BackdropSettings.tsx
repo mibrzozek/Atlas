@@ -61,7 +61,13 @@ export const BackdropSettings = observer(
     const video = workspace.video!;
     const { backdrop } = video;
     const hasBackdrop = backdrop !== undefined;
-    useEffect(() => () => player.endBackdropPreview(), [player, hasBackdrop]);
+    useEffect(() => {
+      if (hasBackdrop) {
+        player.setHideForeground(true);
+        player.setAnimateBackdrop(true);
+      }
+      return () => player.endBackdropPreview();
+    }, [player, hasBackdrop]);
 
     const isRemembered = useRef(false);
     const startAgain = () => (isRemembered.current = false);

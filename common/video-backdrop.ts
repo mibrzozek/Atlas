@@ -724,8 +724,7 @@ function traceContourLevel(
   const visited = new Set<number>();
   const drawChain = (chain: number[], closed: boolean) => {
     const n = chain.length;
-    // Skip microscopic 2-4 edge sub-cell dust specks on tiny noise peaks
-    if (n < 2 || (closed && n < 5)) {
+    if (n < 2 || (closed && n < 3)) {
       return;
     }
     const xs = new Float64Array(n);
@@ -844,16 +843,18 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
   const { D, R } = enterRotatedSquare(context, width, height, angle);
 
   // 1. Evaluate true 3-octave domain-warped Perlin fBm heightfield on [-1, 1] × [-1, 1]
-  // Produces authentic cartographic topography: irregular peaks, saddles, figure-8 merges, and valleys.
+  // Uses fixed analytical normalization (never per-frame min/max) and band-limited octave 3 so
+  // even at min scale (0.3) the contours glide with zero jitter or grid-aliasing pops.
   const seedInt = Math.round(seed) * 13 + 7;
-  const freq = 1.65 / Math.pow(scale, 0.65);
-  const driftX = t * 0.085;
-  const driftY = -t * 0.062;
-  const warpStrength = 0.42 * spread;
-  const detail = clamp(0.45 + 0.55 * spread, 0.2, 1.6);
+  const freq = 1.42 / Math.pow(scale, 0.45);
+  const driftX = t * 0.048;
+  const driftY = -t * 0.036;
+  const warpStrength = (0.48 * spread) / Math.pow(Math.max(0.5, freq / 1.42), 0.35);
+  const nyquistDamp = clamp(1 - (freq - 1.55) * 0.68, 0, 1);
+  const detail = clamp((0.4 + 0.55 * spread) * nyquistDamp, 0, 1.4);
+  const warpT1 = t * 0.13;
+  const warpT2 = -t * 0.1;
 
-  let minH = Infinity;
-  let maxH = -Infinity;
   for (let j = 0; j <= TOPO_CELLS; j++) {
     const ny = -1 + (2 * j) / TOPO_CELLS;
     const rowOffset = j * TOPO_STRIDE;
@@ -861,26 +862,26 @@ function drawTopo(context: BackdropContext, width: number, height: number, p: Dr
       const nx = -1 + (2 * i) / TOPO_CELLS;
       const sx = nx * freq + driftX;
       const sy = ny * freq + driftY;
-      // Domain warp via smooth C2 gradient noise for organic river-carved cartographic bends
-      const qx = gradNoise2D(sx * 0.85 + 3.1, sy * 0.85 + 7.4, seedInt + 101) * warpStrength;
-      const qy = gradNoise2D(sx * 0.85 + 11.8, sy * 0.85 + 2.6, seedInt + 211) * warpStrength;
-      let h = fbmTopo(sx + qx, sy + qy, seedInt, detail);
-      // Subtle center valley depression so foreground titles/photos sit over clean negative space
-      const centerDistSq = nx * nx * 1.2 + ny * ny * 1.9;
-      h -= 0.16 * Math.exp(-centerDistSq * 2.4);
-      topoField[rowOffset + i] = h;
-      if (h < minH) {
-        minH = h;
-      }
-      if (h > maxH) {
-        maxH = h;
-      }
+      // Two-layer organic domain warp that slowly breathes & flows over time
+      const qx =
+        gradNoise2D(sx * 0.72 + 3.1 + warpT1, sy * 0.72 + 7.4 - warpT2, seedInt + 101) *
+        warpStrength;
+      const qy =
+        gradNoise2D(sx * 0.72 + 11.8 - warpT2, sy * 0.72 + 2.6 + warpT1, seedInt + 211) *
+        warpStrength;
+      const rx =
+        gradNoise2D((sx + qx) * 1.15 + 5.7 - warpT1 * 0.7, (sy + qy) * 1.15 + 1.9, seedInt + 307) *
+        (warpStrength * 0.35);
+      const ry =
+        gradNoise2D((sx + qx) * 1.15 + 2.3, (sy + qy) * 1.15 + 8.4 + warpT2 * 0.7, seedInt + 401) *
+        (warpStrength * 0.35);
+      let h = fbmTopo(sx + qx + rx, sy + qy + ry, seedInt, detail);
+      // Gentle center valley depression for clean foreground readability
+      const centerDistSq = nx * nx * 1.15 + ny * ny * 1.85;
+      h -= 0.12 * Math.exp(-centerDistSq * 2.2);
+      // Fixed analytical mapping into [0, 1] so contour levels stay 100% locked with zero frame jitter
+      topoField[rowOffset + i] = clamp(h * 0.74 + 0.54, 0, 1);
     }
-  }
-  // Normalize heightfield smoothly into [0, 1] so contour spacing stays consistent across seeds & scales
-  const span = Math.max(0.25, maxH - minH);
-  for (let k = 0; k < topoField.length; k++) {
-    topoField[k] = (topoField[k] - minH) / span;
   }
 
   const glowStrength = clamp((0.55 + 0.45 * bloom) * intensity * (1 + 0.15 * kick), 0, 1.45);
