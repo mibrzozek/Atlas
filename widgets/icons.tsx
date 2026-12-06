@@ -103,6 +103,7 @@ import FIT from 'resources/icons/fit.svg';
 import LOCK from 'resources/icons/lock.svg';
 import UNLOCK from 'resources/icons/unlock.svg';
 import LAYERS from 'resources/icons/layers.svg';
+import LINEAGE from 'resources/icons/lineage.svg';
 import TEXT from 'resources/icons/text.svg';
 import ARRANGE from 'resources/icons/arrange.svg';
 import BACKGROUND from 'resources/icons/background.svg';
@@ -225,6 +226,7 @@ const IconSet = {
   LOCK: toSvg(LOCK),
   UNLOCK: toSvg(UNLOCK),
   LAYERS: toSvg(LAYERS),
+  LINEAGE: toSvg(LINEAGE),
   TEXT: toSvg(TEXT),
   ARRANGE: toSvg(ARRANGE),
   BACKGROUND: toSvg(BACKGROUND),
