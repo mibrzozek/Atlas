@@ -66,13 +66,17 @@ export function readJpegDimensions(
     if (segLen < 2 || pos + segLen > jpeg.length) {
       return undefined;
     }
-    // SOF0 (0xC0), SOF1 (0xC1), SOF2 (0xC2), SOF3 (0xC3)
-    if (marker >= 0xc0 && marker <= 0xc3 && segLen >= 7) {
+    // Only browser-decodable JPEG SOF markers: SOF0 (0xC0 Baseline), SOF1 (0xC1 Extended), SOF2 (0xC2 Progressive).
+    // Explicitly reject SOF3 (0xC3 Lossless JPEG), which Canon CR2/DNG use for 14-bit RAW sensor strips!
+    if (marker >= 0xc0 && marker <= 0xc2 && segLen >= 7) {
       const height = (jpeg[pos + 3] << 8) | jpeg[pos + 4];
       const width = (jpeg[pos + 5] << 8) | jpeg[pos + 6];
       if (width > 0 && height > 0) {
         return { width, height };
       }
+    }
+    if (marker === 0xc3) {
+      return undefined;
     }
     pos += segLen;
   }
@@ -486,20 +490,29 @@ async function extractCr3Preview(
     }
 
     // Canon PRVW UUID box (eaf42b5e-1c98-4b88-b9fb-b7dc406e4d16) starts right after moov
-    if (type === 'uuid' && size > 48) {
-      const uuidHead = await readSlice(handle, pos + headerLen, 48);
-      if (uuidHead.length >= 40) {
-        // After 16-byte UUID, sub-box is 'PRVW' (length, 'PRVW', 0, 0, width, height, 0, jpegLen)
-        const subType = String.fromCharCode(uuidHead[20], uuidHead[21], uuidHead[22], uuidHead[23]);
-        if (subType === 'PRVW') {
-          const uv = new DataView(uuidHead.buffer, uuidHead.byteOffset, uuidHead.byteLength);
-          const jpegLen = uv.getUint32(36, false);
-          const jpegOffset = pos + headerLen + 40;
-          if (jpegLen > 1024 && jpegOffset + jpegLen <= fileSize) {
-            const jpeg = await readSlice(handle, jpegOffset, jpegLen);
-            if (jpeg.length >= 2 && jpeg[0] === 0xff && jpeg[1] === 0xd8) {
-              return jpeg;
-            }
+    if (type === 'uuid' && size > 64) {
+      const uuidHead = await readSlice(handle, pos + headerLen, 64);
+      // Locate 'PRVW' sub-box inside UUID payload (handles both 0-byte and 8-byte UUID sub-header padding)
+      let prvwIdx = -1;
+      for (let i = 16; i + 20 <= uuidHead.length; i++) {
+        if (
+          uuidHead[i] === 0x50 &&
+          uuidHead[i + 1] === 0x52 &&
+          uuidHead[i + 2] === 0x56 &&
+          uuidHead[i + 3] === 0x57
+        ) {
+          prvwIdx = i;
+          break;
+        }
+      }
+      if (prvwIdx !== -1) {
+        const uv = new DataView(uuidHead.buffer, uuidHead.byteOffset, uuidHead.byteLength);
+        const jpegLen = uv.getUint32(prvwIdx + 16, false);
+        const jpegOffset = pos + headerLen + prvwIdx + 20;
+        if (jpegLen > 1024 && jpegOffset + jpegLen <= fileSize) {
+          const jpeg = await readSlice(handle, jpegOffset, jpegLen);
+          if (jpeg.length >= 2 && jpeg[0] === 0xff && jpeg[1] === 0xd8) {
+            return jpeg;
           }
         }
       }
@@ -553,16 +566,16 @@ export async function extractRawPreviewFast(filePath: string): Promise<Uint8Arra
     candidates.sort((a, b) => b.length - a.length);
 
     for (const cand of candidates) {
-      // Verify JPEG SOI marker before reading a large slice
-      const magic = await readSlice(handle, cand.offset, 2);
-      if (magic.length < 2 || magic[0] !== 0xff || magic[1] !== 0xd8) {
+      // Probe only the first 64 KB first to verify SOI + browser-decodable SOF0/1/2 (skips 17 MB SOF3 lossless RAW strips instantly!)
+      const probeLen = Math.min(cand.length, 64 * 1024);
+      const probe = await readSlice(handle, cand.offset, probeLen);
+      const dims = readJpegDimensions(probe);
+      if (dims === undefined || Math.max(dims.width, dims.height) < 320) {
         continue;
       }
-      const jpeg = await readSlice(handle, cand.offset, cand.length);
-      const dims = readJpegDimensions(jpeg);
-      if (dims !== undefined && Math.max(dims.width, dims.height) >= 320) {
-        return injectExifOrientation(jpeg, orientation);
-      }
+      const jpeg =
+        probeLen === cand.length ? probe : await readSlice(handle, cand.offset, cand.length);
+      return injectExifOrientation(jpeg, orientation);
     }
 
     return undefined;

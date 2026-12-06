@@ -30,9 +30,14 @@ function makeMinimalJpeg(width: number, height: number): Uint8Array {
 }
 
 describe('common/raw-preview', () => {
-  test('readJpegDimensions parses SOF0 width and height', () => {
+  test('readJpegDimensions parses SOF0 width and height and rejects SOF3 lossless RAW strips', () => {
     const jpeg = makeMinimalJpeg(4032, 3024);
     expect(readJpegDimensions(jpeg)).toEqual({ width: 4032, height: 3024 });
+
+    // SOF3 (0xC3) is 14-bit Lossless JPEG used by Canon CR2 sensor strips — not browser-decodable
+    const sof3 = new Uint8Array(jpeg);
+    sof3[3] = 0xc3;
+    expect(readJpegDimensions(sof3)).toBeUndefined();
   });
 
   test('injectExifOrientation prepends lossless APP1 Orientation segment when missing', () => {
