@@ -3,11 +3,17 @@ import { action, computed, makeObservable, observable, runInAction } from 'mobx'
 
 import {
   buildLineageGraph,
+  DIGITAL,
+  FILM,
   LineageFileRef,
   LineageFolderNode,
   LineageGraph,
   LineageMatch,
+  Medium,
+  newMedium,
+  OriginChoice,
   parseXmpLineage,
+  toggleOrigin,
   XmpLineageMeta,
 } from 'common/lineage';
 import { LineageCacheRow, LineageDatabase } from '../../backend/lineage-db';
@@ -17,6 +23,8 @@ import RootStore from './RootStore';
 export type LocationLineageRole = 'origin' | 'gallery' | 'off';
 
 const ROLES_STORAGE_KEY = 'atlas-lineage-roles-v1';
+const MEDIUMS_STORAGE_KEY = 'atlas-lineage-mediums-v1';
+const SHOWN_STORAGE_KEY = 'atlas-lineage-shown-v1';
 const XMP_HEADER_BYTES = 128 * 1024;
 const SCAN_CONCURRENCY = 16;
 
@@ -27,6 +35,24 @@ const EMPTY_GRAPH: LineageGraph = {
   byGalleryFileId: new Map(),
   bySourceFileId: new Map(),
 };
+
+/** What was remembered under `key`, or nothing when it is missing, malformed or storage is blocked */
+function recall(key: string): unknown {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? undefined : JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+function remember(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full or blocked: it is chosen again next time
+  }
+}
 
 /** Reads ONLY the first 128 KB of a file in strictly read-only mode to extract XMP lineage headers */
 async function readXmpHeader(filePath: string): Promise<XmpLineageMeta> {
@@ -53,6 +79,12 @@ class LineageStore {
 
   /** Map of Atlas Location ID -> 'origin' (film rolls / digital RAW shoots) | 'gallery' | 'off' */
   readonly roles = observable.map<string, LocationLineageRole>();
+  /** The medium chosen for each Source that is an origin; unchosen, its folder names decide */
+  readonly mediums = observable.map<string, Medium>();
+  /** The mediums the user named, besides film and digital */
+  @observable.ref ownMediums: readonly Medium[] = [];
+  /** Which origins the graph shows, with the galleries they lead to */
+  @observable.ref shownOrigins: OriginChoice = 'all';
 
   @observable.ref graph: LineageGraph = EMPTY_GRAPH;
   @observable isScanning = false;
@@ -64,35 +96,87 @@ class LineageStore {
     this.db = db;
     this.rootStore = rootStore;
     makeObservable(this);
-    this.loadSavedRoles();
+    this.loadRemembered();
   }
 
-  private loadSavedRoles(): void {
-    try {
-      const raw = localStorage.getItem(ROLES_STORAGE_KEY);
-      if (raw !== null) {
-        const parsed = JSON.parse(raw) as Record<string, LocationLineageRole>;
-        for (const [id, role] of Object.entries(parsed)) {
-          if (role === 'origin' || role === 'gallery' || role === 'off') {
-            this.roles.set(id, role);
-          }
+  private loadRemembered(): void {
+    const roles = recall(ROLES_STORAGE_KEY);
+    if (typeof roles === 'object' && roles !== null) {
+      for (const [id, role] of Object.entries(roles)) {
+        if (role === 'origin' || role === 'gallery' || role === 'off') {
+          this.roles.set(id, role);
         }
       }
-    } catch {
-      // Ignore malformed localStorage
+    }
+    const mediums = recall(MEDIUMS_STORAGE_KEY) as
+      | { chosen?: Record<string, unknown>; own?: unknown[] }
+      | undefined;
+    for (const [id, medium] of Object.entries(mediums?.chosen ?? {})) {
+      if (typeof medium === 'string') {
+        this.mediums.set(id, medium);
+      }
+    }
+    this.ownMediums = (mediums?.own ?? []).filter((m): m is string => typeof m === 'string');
+    const shown = recall(SHOWN_STORAGE_KEY);
+    if (Array.isArray(shown)) {
+      this.shownOrigins = new Set(shown.filter((id): id is string => typeof id === 'string'));
     }
   }
 
   private persistRoles(): void {
-    try {
-      const obj: Record<string, LocationLineageRole> = {};
-      this.roles.forEach((role, id) => {
-        obj[id] = role;
-      });
-      localStorage.setItem(ROLES_STORAGE_KEY, JSON.stringify(obj));
-    } catch {
-      // Ignore storage quota errors
+    remember(ROLES_STORAGE_KEY, Object.fromEntries(this.roles));
+  }
+
+  private persistMediums(): void {
+    remember(MEDIUMS_STORAGE_KEY, {
+      chosen: Object.fromEntries(this.mediums),
+      own: this.ownMediums,
+    });
+  }
+
+  /** Film, digital, then the ones the user named */
+  @computed get mediumChoices(): readonly Medium[] {
+    return [FILM, DIGITAL, ...this.ownMediums];
+  }
+
+  /** What an origin folder was made on: its Source's chosen medium, or what its folder names suggest */
+  mediumOf(node: LineageFolderNode): Medium {
+    return this.mediums.get(node.locationId) ?? node.kind ?? DIGITAL;
+  }
+
+  /** A Source's medium, or none to let its folder names decide again */
+  @action.bound setMedium(locationId: string, medium: Medium | undefined): void {
+    if (medium === undefined) {
+      this.mediums.delete(locationId);
+    } else {
+      this.mediums.set(locationId, medium);
     }
+    this.persistMediums();
+  }
+
+  /** A medium of the user's own, given to that Source; nothing happens for an empty or a taken name */
+  @action.bound addMedium(locationId: string, name: string): void {
+    const medium = newMedium(name, this.ownMediums);
+    if (medium !== undefined) {
+      this.ownMediums = [...this.ownMediums, medium];
+      this.setMedium(locationId, medium);
+    }
+  }
+
+  @action.bound showOrigins(choice: OriginChoice): void {
+    this.shownOrigins = choice;
+    remember(SHOWN_STORAGE_KEY, choice === 'all' ? 'all' : [...choice]);
+  }
+
+  /** One origin shown or hidden; the others stay as they are */
+  @action.bound toggleShownOrigin(id: string): void {
+    this.showOrigins(
+      toggleOrigin(
+        this.shownOrigins,
+        id,
+        this.graph.sources.map((s) => s.id),
+      ),
+    );
   }
 
   /** Auto-assigns sensible default roles to any Atlas Location that hasn't been configured yet */

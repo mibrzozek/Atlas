@@ -9,6 +9,8 @@ import {
   MenuItemProps,
   MenuRadioItem,
   MenuRadioItemProps,
+  MenuTextItem,
+  MenuTextItemProps,
 } from './menu-items';
 import {
   Menu,
@@ -29,6 +31,7 @@ export {
   MenuItem,
   MenuRadioItem,
   MenuSubItem,
+  MenuTextItem,
 };
 export type {
   MenuProps,
@@ -40,5 +43,6 @@ export type {
   MenuCheckboxItemProps,
   MenuRadioItemProps,
   MenuItemLinkProps,
+  MenuTextItemProps,
 };
 export { ContextMenuLayer, useContextMenu, MenuButton };

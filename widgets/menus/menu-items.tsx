@@ -134,6 +134,48 @@ export const MenuSliderItem = ({
   );
 };
 
+export type MenuTextItemProps = {
+  /** Says what Enter does with the text */
+  placeholder: string;
+  icon?: JSX.Element;
+  onSubmit: (text: string) => void;
+};
+
+/** A field inside a menu: Enter hands its text over and empties it; the menu stays open */
+export const MenuTextItem = ({ placeholder, icon, onSubmit }: MenuTextItemProps) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const handleFocus = useCallback(() => inputRef.current?.focus(), []);
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter') {
+        e.stopPropagation();
+        onSubmit(e.currentTarget.value);
+        e.currentTarget.value = '';
+      } else if (!['Escape', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        // Typing stays in the field instead of moving through the menu
+        e.stopPropagation();
+      }
+    },
+    [onSubmit],
+  );
+
+  return (
+    <li role="menuitemtext" tabIndex={-1} onFocus={handleFocus}>
+      <span className="item-icon">{icon}</span>
+      <input
+        ref={inputRef}
+        className="input"
+        type="text"
+        placeholder={placeholder}
+        aria-label={placeholder}
+        spellCheck={false}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+      />
+    </li>
+  );
+};
+
 export const MenuDivider = () => <li role="separator" className="menu-separator"></li>;
 
 export type MenuItemLinkProps = {

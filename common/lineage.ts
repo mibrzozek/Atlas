@@ -142,6 +142,48 @@ function joinFolderPath(root: string, folderName: string, isRootItself: boolean)
   return `${cleanRoot}${sep}${folderName}`;
 }
 
+/**
+ * What an origin was made on: film, digital, or a medium of the user's own ("Instant", "Phone"). Named so
+ * because a tag is already something else in Atlas. Unchosen, it is what its folder names suggest
+ */
+export type Medium = string;
+
+export const FILM: Medium = 'film';
+export const DIGITAL: Medium = 'digital';
+
+/** A medium as it is shown */
+export function mediumName(medium: Medium): string {
+  return medium === FILM ? 'Film' : medium === DIGITAL ? 'Digital' : medium;
+}
+
+/** A new medium's name, or nothing when it is empty or one already there (in any case) */
+export function newMedium(name: string, mediums: readonly Medium[]): Medium | undefined {
+  const trimmed = name.trim();
+  const taken = [FILM, DIGITAL, ...mediums].map((m) => mediumName(m).toLowerCase());
+  return trimmed === '' || taken.includes(trimmed.toLowerCase()) ? undefined : trimmed;
+}
+
+/** The origins on show: every one (also those found later), or the ones chosen */
+export type OriginChoice = 'all' | ReadonlySet<string>;
+
+export const isOriginShown = (choice: OriginChoice, id: string): boolean =>
+  choice === 'all' || choice.has(id);
+
+/** The choice with one origin turned on or off; with every one on it is `all` again */
+export function toggleOrigin(
+  choice: OriginChoice,
+  id: string,
+  allIds: readonly string[],
+): OriginChoice {
+  const shown = new Set(choice === 'all' ? allIds : choice);
+  if (shown.has(id)) {
+    shown.delete(id);
+  } else {
+    shown.add(id);
+  }
+  return allIds.every((each) => shown.has(each)) ? 'all' : shown;
+}
+
 /** Infers whether an origin folder is a film scan roll or a digital RAW shoot */
 export function inferOriginKind(
   locationName: string,

@@ -524,6 +524,13 @@ Probe pitfalls that cost time:
   attributes jumped while classes fade. Each row catches the pointer over half of the gap to its neighbours
   (`NodeSurface`), and leaving one lets go only after `HOVER_LINGER`: between two rows the whole graph used
   to flash back to full brightness for a frame.
+- Lineage has no close button (Esc or the toolbar's Lineage button close it). Beside the title, the origins
+  picker (`OriginPicker` in `LineageMenus.tsx`) chooses which rolls and shoots are drawn, with only the
+  galleries they lead to; the wrench (`LineageSettings`) holds Read again and, per Source, its role and, for
+  an origin, its **medium** (film, digital or one the user names; "tag" is taken by the tags). A medium is
+  chosen per Source and overrides what the folder names suggest (`LineageStore.mediumOf`). Roles, mediums
+  and the chosen origins are remembered in localStorage; the rules (`newMedium`, `toggleOrigin`) are in
+  `common/lineage.ts`. `MenuTextItem` is a field inside a menu: Enter hands its text over.
 - The viewer (one image open) keeps the search bar in its toolbar; searching from there goes back to the
   gallery with the results.
 - Dragging in the lists of the side panel (`Outliner/TreeItemDnD.ts`): one shared line that glides between

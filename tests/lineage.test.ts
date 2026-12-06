@@ -1,6 +1,10 @@
 import {
   buildLineageGraph,
   inferOriginKind,
+  isOriginShown,
+  mediumName,
+  newMedium,
+  toggleOrigin,
   LineageFileRef,
   parseXmpLineage,
   XmpLineageMeta,
@@ -99,5 +103,31 @@ describe('lineage XMP parsing and graph matching', () => {
     const sfShoot = graph.sources.find((s) => s.name === '2026 SF Night')!;
     expect(sfShoot.kind).toBe('digital');
     expect(sfShoot.linkedFiles).toBe(1);
+  });
+});
+
+describe('choosing origins and mediums', () => {
+  const all = ['a', 'b', 'c'];
+
+  it('turns one origin off from all, and is all again once every one is back on', () => {
+    const withoutB = toggleOrigin('all', 'b', all);
+    expect(isOriginShown(withoutB, 'a')).toBe(true);
+    expect(isOriginShown(withoutB, 'b')).toBe(false);
+    expect(toggleOrigin(withoutB, 'b', all)).toBe('all');
+  });
+
+  it('builds up a choice from none', () => {
+    const onlyC = toggleOrigin(new Set(), 'c', all);
+    expect([...(onlyC as Set<string>)]).toEqual(['c']);
+    expect(isOriginShown(onlyC, 'a')).toBe(false);
+  });
+
+  it('names mediums, and refuses an empty or a taken one in any case', () => {
+    expect(mediumName('film')).toBe('Film');
+    expect(mediumName('Instant')).toBe('Instant');
+    expect(newMedium('  Instant ', [])).toBe('Instant');
+    expect(newMedium('FILM', [])).toBeUndefined();
+    expect(newMedium('instant', ['Instant'])).toBeUndefined();
+    expect(newMedium('   ', [])).toBeUndefined();
   });
 });

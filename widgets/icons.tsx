@@ -92,6 +92,7 @@ import SELECT_ALL from 'resources/icons/select-all.svg';
 import SELECT from 'resources/icons/select.svg';
 import SELECT_CHECKED from 'resources/icons/select-checked.svg';
 import SETTINGS from 'resources/icons/settings.svg';
+import WRENCH from 'resources/icons/wrench.svg';
 // import SMALL_ARROW_DOWN from 'resources/icons/small-arrow-down.svg';
 // import SMALL_ARROW_RIGHT from 'resources/icons/small-arrow-right.svg';
 import SORT from 'resources/icons/sort.svg';
@@ -218,6 +219,7 @@ const IconSet = {
   SELECT: toSvg(SELECT),
   SELECT_CHECKED: toSvg(SELECT_CHECKED),
   SETTINGS: toSvg(SETTINGS),
+  WRENCH: toSvg(WRENCH),
   SHUFFLE: toSvg(SHUFFLE),
   WORKSPACE: toSvg(WORKSPACE),
   GRID: toSvg(GRID),
