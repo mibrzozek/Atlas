@@ -38,6 +38,14 @@ export class LineageDatabase {
     }
   }
 
+  async pruneExcept(validFileIds: ReadonlySet<string>): Promise<void> {
+    const existingKeys = await this.headers.toCollection().primaryKeys();
+    const staleKeys = existingKeys.filter((id) => !validFileIds.has(id));
+    if (staleKeys.length > 0) {
+      await this.headers.bulkDelete(staleKeys);
+    }
+  }
+
   async clear(): Promise<void> {
     await this.headers.clear();
   }

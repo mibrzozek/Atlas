@@ -397,10 +397,15 @@ class ExifIO {
       }
       const entry = metadata.data[0];
       const { ImageWidth, ImageHeight, Orientation } = entry;
-      if (isShownWithOrientation(filepath) && isSidewaysOrientation(Orientation)) {
-        return { width: ImageHeight, height: ImageWidth };
+      const width = Number(ImageWidth);
+      const height = Number(ImageHeight);
+      if (!(width > 0 && height > 0)) {
+        return { width: 0, height: 0 };
       }
-      return { width: ImageWidth, height: ImageHeight };
+      if (isShownWithOrientation(filepath) && isSidewaysOrientation(Orientation)) {
+        return { width: height, height: width };
+      }
+      return { width, height };
     } catch (e) {
       console.error('Could not read image dimensions from ', filepath, e, metadata);
       return { width: 0, height: 0 };

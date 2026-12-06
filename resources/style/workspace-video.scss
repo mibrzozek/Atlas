@@ -828,7 +828,7 @@
 
     &[aria-checked='true'] {
       background: var(--accent-color);
-      color: #fff;
+      color: var(--text-color-on-accent, #fff);
     }
   }
 }

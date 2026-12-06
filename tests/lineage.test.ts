@@ -49,6 +49,46 @@ describe('lineage XMP parsing and graph matching', () => {
     expect(parseXmpLineage('no xmp here')).toEqual({});
   });
 
+  it('decodes XML entities and parses element-form XMP lineage tags', () => {
+    const sample = `<x:xmpmeta xmlns:x="adobe:ns:meta/">
+      <rdf:RDF><rdf:Description
+        crs:RawFileName="Ben &amp; Jerry&apos;s &quot;Roll&quot; &lt;1&gt;.tif"
+      >
+        <stRef:documentID>xmp.did:elem-doc-123</stRef:documentID>
+        <exif:DateTimeOriginal>2026:10:15 18:22:00</exif:DateTimeOriginal>
+      </rdf:Description></rdf:RDF></x:xmpmeta>`;
+    expect(parseXmpLineage(sample)).toEqual({
+      rawFileName: 'Ben & Jerry\'s "Roll" <1>.tif',
+      derivedDocumentID: 'xmp.did:elem-doc-123',
+      dateTimeOriginal: '2026:10:15 18:22:00',
+    });
+  });
+
+  it('disambiguates duplicate digital filenames using colon-formatted EXIF dates', () => {
+    const locations = new Map([
+      ['shoots', { name: '002 SHOOTS', path: 'C:\\002 SHOOTS' }],
+      ['galleries', { name: '005 GALLERIES', path: 'C:\\005 GALLERIES' }],
+    ]);
+
+    const t2024 = Date.parse('2024-05-01T12:00:00');
+    const t2026 = Date.parse('2026-10-15T18:22:00');
+
+    const origins: LineageFileRef[] = [
+      makeFile('s1', 'shoots', '2024 Spring/IMG_0001.CR2', t2024),
+      makeFile('s2', 'shoots', '2026 SF Night/IMG_0001.CR2', t2026),
+    ];
+    const galleries: LineageFileRef[] = [
+      makeFile('g1', 'galleries', '134 LONG SF NIGHTS/sf-night-01.jpg'),
+    ];
+    const xmp = new Map<string, XmpLineageMeta>([
+      ['g1', { rawFileName: 'IMG_0001.CR2', dateTimeOriginal: '2026:10:15 18:22:00' }],
+    ]);
+
+    const graph = buildLineageGraph(origins, galleries, xmp, locations);
+    expect(graph.byGalleryFileId.get('g1')?.sourceFile.id).toBe('s2');
+    expect(graph.byGalleryFileId.get('g1')?.sourceFolderId).toBe('shoots::2026 SF Night');
+  });
+
   it('distinguishes film rolls from digital RAW shoots', () => {
     expect(inferOriginKind('001 FILM SCANS', 'R189', new Set(['tif']))).toBe('film');
     expect(inferOriginKind('002 SHOOTS', 'SF Night', new Set(['cr2']))).toBe('digital');

@@ -32,6 +32,16 @@ const WorkspaceTabs = observer(() => {
     prevTabCount.current = count;
   }, [uiStore.workspaceTabs.length]);
 
+  // Unlock on window resize so tabs do not stay stuck at a stale locked width
+  useEffect(() => {
+    if (lockedTabWidth === undefined) {
+      return;
+    }
+    const unlock = () => setLockedTabWidth(undefined);
+    window.addEventListener('resize', unlock);
+    return () => window.removeEventListener('resize', unlock);
+  }, [lockedTabWidth]);
+
   // The open tab in sight, also when the tabs are at their narrowest and do not all fit.
   // Skipped while closing tabs so the strip does not jump away from the pointer.
   useEffect(() => {
@@ -92,6 +102,7 @@ const WorkspaceTabs = observer(() => {
         }
         role="none"
         onMouseLeave={() => setLockedTabWidth(undefined)}
+        onDragStart={() => setLockedTabWidth(undefined)}
         // The wheel scrolls through tabs that do not fit
         onWheel={(event) => (event.currentTarget.scrollLeft += event.deltaY + event.deltaX)}
       >
@@ -101,6 +112,7 @@ const WorkspaceTabs = observer(() => {
             workspace={workspace}
             isActive={workspace === active}
             onClose={handleCloseTab}
+            onUnlockWidth={() => setLockedTabWidth(undefined)}
           />
         ))}
       </div>
@@ -222,69 +234,76 @@ interface WorkspaceTabProps {
   workspace: ClientWorkspace;
   isActive: boolean;
   onClose: (workspace: ClientWorkspace, tabEl: HTMLElement | null) => void;
+  onUnlockWidth: () => void;
 }
 
-const WorkspaceTab = observer(({ workspace, isActive, onClose }: WorkspaceTabProps) => {
-  const { uiStore, workspaceStore } = useStore();
-  const [isRenaming, setIsRenaming] = useState(false);
-  const tabRef = useRef<HTMLDivElement>(null);
-  const { mark, props: dnd } = useWorkspaceDrop(workspace, 'horizontal', !isRenaming);
-  const isPreparing = workspaceStore.imagesOf(workspace)?.isPreparing === true;
-  const showMenu = useWorkspaceMenu(workspace, () => setIsRenaming(true));
+const WorkspaceTab = observer(
+  ({ workspace, isActive, onClose, onUnlockWidth }: WorkspaceTabProps) => {
+    const { uiStore, workspaceStore } = useStore();
+    const [isRenaming, setIsRenaming] = useState(false);
+    const tabRef = useRef<HTMLDivElement>(null);
+    const { mark, props: dnd } = useWorkspaceDrop(workspace, 'horizontal', !isRenaming);
+    const isPreparing = workspaceStore.imagesOf(workspace)?.isPreparing === true;
+    const startRenaming = () => {
+      onUnlockWidth();
+      setIsRenaming(true);
+    };
+    const showMenu = useWorkspaceMenu(workspace, startRenaming);
 
-  return (
-    <div
-      ref={tabRef}
-      role="tab"
-      className="workspace-tab"
-      aria-selected={isActive}
-      data-drop={mark}
-      tabIndex={0}
-      onClick={() => uiStore.openWorkspace(workspace)}
-      onDoubleClick={() => setIsRenaming(true)}
-      // A click of the wheel closes it, as in a browser (pressing it would start scrolling)
-      onMouseDown={(event) => event.button === 1 && event.preventDefault()}
-      onAuxClick={(event) => event.button === 1 && onClose(workspace, tabRef.current)}
-      onContextMenu={showMenu}
-      onKeyDown={(event) => {
-        if (event.key === 'F2') {
-          setIsRenaming(true);
-        }
-      }}
-      {...dnd}
-      data-tooltip={
-        isRenaming
-          ? undefined
-          : isPreparing
-          ? 'Its images are being prepared'
-          : `${workspace.name}: double click to rename, drag to move`
-      }
-    >
-      {isPreparing ? <span className="workspace-spinner small" /> : IconSet.WORKSPACE}
-      {isRenaming ? (
-        <WorkspaceNameInput
-          workspace={workspace}
-          className="workspace-tab-name"
-          onDone={() => setIsRenaming(false)}
-        />
-      ) : (
-        <span className="workspace-tab-name">{workspace.name}</span>
-      )}
-      <button
-        className="workspace-tab-close btn-icon"
-        aria-label={`Close the tab of ${workspace.name}`}
-        data-tooltip="Close the tab; the workspace stays in the side panel"
-        tabIndex={-1}
-        onClick={(event) => {
-          event.stopPropagation();
-          onClose(workspace, tabRef.current);
+    return (
+      <div
+        ref={tabRef}
+        role="tab"
+        className="workspace-tab"
+        aria-selected={isActive}
+        data-drop={mark}
+        tabIndex={0}
+        onClick={() => uiStore.openWorkspace(workspace)}
+        onDoubleClick={startRenaming}
+        // A click of the wheel closes it, as in a browser (pressing it would start scrolling)
+        onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+        onAuxClick={(event) => event.button === 1 && onClose(workspace, tabRef.current)}
+        onContextMenu={showMenu}
+        onKeyDown={(event) => {
+          if (event.key === 'F2') {
+            startRenaming();
+          }
         }}
-        onDoubleClick={(event) => event.stopPropagation()}
+        {...dnd}
+        data-tooltip={
+          isRenaming
+            ? undefined
+            : isPreparing
+            ? 'Its images are being prepared'
+            : `${workspace.name}: double click to rename, drag to move`
+        }
       >
-        {IconSet.CLOSE}
-      </button>
-    </div>
-  );
-});
+        {isPreparing ? <span className="workspace-spinner small" /> : IconSet.WORKSPACE}
+        {isRenaming ? (
+          <WorkspaceNameInput
+            workspace={workspace}
+            className="workspace-tab-name"
+            onDone={() => setIsRenaming(false)}
+          />
+        ) : (
+          <span className="workspace-tab-name">{workspace.name}</span>
+        )}
+        <button
+          className="workspace-tab-close btn-icon"
+          aria-label={`Close the tab of ${workspace.name}`}
+          data-tooltip="Close the tab; the workspace stays in the side panel"
+          tabIndex={-1}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClose(workspace, tabRef.current);
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          {IconSet.CLOSE}
+        </button>
+      </div>
+    );
+  },
+);
 
 export default WorkspaceTabs;

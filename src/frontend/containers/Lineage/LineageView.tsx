@@ -52,6 +52,9 @@ const LineageView = observer(() => {
   const [hovered, setHoveredNow] = useState<SelectionState>(undefined);
   const letGo = useRef<number>();
   const setHovered = (next: SelectionState) => {
+    if (selection !== undefined) {
+      return;
+    }
     window.clearTimeout(letGo.current);
     if (next === undefined) {
       letGo.current = window.setTimeout(() => setHoveredNow(undefined), HOVER_LINGER);
@@ -61,12 +64,22 @@ const LineageView = observer(() => {
   };
   useEffect(() => () => window.clearTimeout(letGo.current), []);
 
+  // Reset previewed frame whenever selection changes/clears, and drop hover state once pinned
+  useEffect(() => {
+    setPreviewed(undefined);
+    if (selection !== undefined) {
+      window.clearTimeout(letGo.current);
+      setHoveredNow(undefined);
+    }
+  }, [selection]);
+
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageWidth, setStageWidth] = useState(1040);
 
   // Sync external focus requests (e.g. clicking "Show in Graph" from Inspector)
   useEffect(() => {
     const focus = uiStore.lineageFocus;
+    setPreviewed(undefined);
     if (focus !== undefined) {
       setSelection({ type: focus.type, id: focus.id });
       setScopeFilter('all');
@@ -74,7 +87,13 @@ const LineageView = observer(() => {
       if (focus.inspect === true) {
         setIsInspecting(true);
         setInspected({ type: focus.type, id: focus.id });
+      } else {
+        setIsInspecting(false);
+        setInspected(undefined);
       }
+    } else {
+      setIsInspecting(false);
+      setInspected(undefined);
     }
   }, [uiStore.lineageFocus, lineageStore]);
 
@@ -104,8 +123,21 @@ const LineageView = observer(() => {
   // Close on Escape (or clear selection first)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // The settings dialog closes itself first
-      if (e.key !== 'Escape' || uiStore.isLineageSettingsOpen) {
+      // The settings dialog, menus, inputs, and dialogs close themselves first
+      if (e.key !== 'Escape' || e.defaultPrevented || uiStore.isLineageSettingsOpen) {
+        return;
+      }
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLElement &&
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          activeEl.isContentEditable ||
+          activeEl.closest(
+            '[role="menu"], [role="dialog"], [role="listbox"], .bp3-popover, .menu',
+          ) !== null)
+      ) {
         return;
       }
       if (previewed !== undefined) {
@@ -335,6 +367,7 @@ const LineageView = observer(() => {
     setIsInspecting(false);
     setInspected(undefined);
     setSelection(undefined);
+    setPreviewed(undefined);
   };
   const inspectedName =
     inspected === undefined
@@ -444,7 +477,18 @@ const LineageView = observer(() => {
       <LineageSettings />
 
       {isScanning && (
-        <div className="lineage-progress-track">
+        <div
+          className="lineage-progress-track"
+          role="progressbar"
+          aria-label="Scanning lineage"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={
+            scanProgress && scanProgress.total > 0
+              ? Math.round((scanProgress.done / scanProgress.total) * 100)
+              : undefined
+          }
+        >
           <div
             className="lineage-progress-fill"
             style={{
@@ -513,7 +557,39 @@ const LineageView = observer(() => {
           }}
         >
           {visible.sources.length === 0 && visible.galleries.length === 0 && !isScanning ? (
-            graph.sources.length === 0 && graph.galleries.length === 0 ? (
+            lastError !== undefined ? (
+              <div className="lineage-empty">
+                <div className="lineage-empty-title">Could not read galleries</div>
+                <p className="lineage-empty-sub">
+                  Check that your origin and gallery drives are connected, then try again.
+                </p>
+                <div className="lineage-empty-actions">
+                  <button
+                    type="button"
+                    className="lineage-btn btn-outlined"
+                    onClick={() => void lineageStore.scan()}
+                  >
+                    Try again
+                  </button>
+                </div>
+              </div>
+            ) : inspected !== undefined ? (
+              <div className="lineage-empty">
+                <div className="lineage-empty-title">This folder is no longer in the graph</div>
+                <p className="lineage-empty-sub">
+                  It may have been moved, removed, or excluded in Lineage settings.
+                </p>
+                <div className="lineage-empty-actions">
+                  <button
+                    type="button"
+                    className="lineage-btn btn-outlined"
+                    onClick={stopInspecting}
+                  >
+                    Show everything
+                  </button>
+                </div>
+              </div>
+            ) : graph.sources.length === 0 && graph.galleries.length === 0 ? (
               <div className="lineage-empty">
                 <div className="lineage-empty-title">No origins or galleries yet</div>
                 <p className="lineage-empty-sub">
@@ -587,6 +663,11 @@ const LineageView = observer(() => {
                   return (
                     <g
                       key={edge.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${sourceMap.get(edge.sourceFolderId)?.name ?? 'Origin'} to ${
+                        galleryMap.get(edge.galleryFolderId)?.name ?? 'gallery'
+                      }: ${edge.count} ${edge.count === 1 ? 'photo' : 'photos'}`}
                       className={`lineage-edge ${isFocused ? 'is-focused' : ''} ${
                         isDimmed ? 'is-dimmed' : ''
                       }`}
@@ -595,6 +676,13 @@ const LineageView = observer(() => {
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleSelection({ type: 'edge', id: edge.id });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleSelection({ type: 'edge', id: edge.id });
+                        }
                       }}
                     >
                       <path className="lineage-edge-hit" d={pathD} />
@@ -630,6 +718,11 @@ const LineageView = observer(() => {
                   return (
                     <g
                       key={node.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${node.name} (${mediumName(lineageStore.mediumOf(node))}): ${
+                        node.linkedFiles
+                      } of ${node.totalFiles} exported`}
                       className={`lineage-node ${isSelected ? 'is-selected' : ''} ${
                         isFocused ? 'is-focused' : ''
                       } ${isDimmed ? 'is-dimmed' : ''}`}
@@ -639,6 +732,13 @@ const LineageView = observer(() => {
                       onClick={(e) => {
                         e.stopPropagation();
                         pick({ type: 'source', id: node.id });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          pick({ type: 'source', id: node.id });
+                        }
                       }}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
@@ -696,6 +796,9 @@ const LineageView = observer(() => {
                   return (
                     <g
                       key={node.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${node.name}: ${node.linkedFiles} of ${node.totalFiles} traced`}
                       className={`lineage-node ${isSelected ? 'is-selected' : ''} ${
                         isFocused ? 'is-focused' : ''
                       } ${isDimmed ? 'is-dimmed' : ''}`}
@@ -705,6 +808,13 @@ const LineageView = observer(() => {
                       onClick={(e) => {
                         e.stopPropagation();
                         pick({ type: 'gallery', id: node.id });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          pick({ type: 'gallery', id: node.id });
+                        }
                       }}
                       onDoubleClick={(e) => {
                         e.stopPropagation();

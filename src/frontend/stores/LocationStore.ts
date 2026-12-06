@@ -429,6 +429,10 @@ class LocationStore {
       () => isCancelled,
     );
 
+    if (isCancelled) {
+      return;
+    }
+
     AppToaster.show({ message: 'Updating database...', timeout: 0 }, toastKey);
     await this.backend.createFilesFromPath(location.path, files);
 
@@ -541,9 +545,25 @@ class LocationStore {
       return [];
     }
     if (statsList.length <= 10) {
-      return Promise.all(
-        statsList.map((stats) => pathToIFile(stats, loc, this.rootStore.imageLoader)),
+      if (isCancelled?.()) {
+        return [];
+      }
+      const results: FileDTO[] = [];
+      await promiseAllLimit(
+        statsList.map((stats) => async () => {
+          if (isCancelled?.()) {
+            return;
+          }
+          const file = await pathToIFile(stats, loc, this.rootStore.imageLoader);
+          if (!isCancelled?.()) {
+            results.push(file);
+          }
+        }),
+        4,
+        undefined,
+        isCancelled,
       );
+      return isCancelled?.() ? [] : results;
     }
 
     const BATCH_SIZE = 400;

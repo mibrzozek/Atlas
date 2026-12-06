@@ -38,6 +38,7 @@ import {
   zoomAt,
   arrangeItems,
   evenGridColumns,
+  hasLoneImage,
   layOut,
   WorkspaceItem,
   LAYOUT_GAP,
@@ -360,6 +361,80 @@ describe('layouts, like the views of the Library', () => {
     const endHeight = medianHeight(items);
     expect(endHeight).toBeGreaterThanOrEqual(startHeight * 0.96);
     expect(endHeight).toBeLessThanOrEqual(startHeight * 1.04);
+  });
+
+  it('keeps height stable across 30 rows shuffles for 1 image and 5–10 images without ratcheting', () => {
+    const aspects = [1.5, 0.67, 1.33, 0.75, 1.0, 1.78];
+    const medianHeight = (list: WorkspaceImageItem[]) => {
+      const sorted = list.map((i) => i.height).sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+
+    for (const [n, count] of [
+      [1, 1],
+      [5, 3],
+      [6, 3],
+      [7, 3],
+      [8, 3],
+      [9, 4],
+      [10, 4],
+    ] as const) {
+      let items: WorkspaceImageItem[] = Array.from({ length: n }, (_, i) => ({
+        ...item(`${i}`, i * 300, 0, i, 200),
+        imageAspect: aspects[i % aspects.length],
+        width: 200 * aspects[i % aspects.length],
+      }));
+      const ids = new Set(items.map((i) => i.id));
+      items = arrangeItems(items, ids, 'rows', count, { gap: 18 }) as WorkspaceImageItem[];
+      const startHeight = medianHeight(items);
+      expect(startHeight).toBeGreaterThanOrEqual(196);
+      expect(startHeight).toBeLessThanOrEqual(204);
+
+      for (let step = 0; step < 30; step++) {
+        const order = [...ids].sort(
+          (a, b) => ((Number(a) * 17 + step * 31) % n) - ((Number(b) * 17 + step * 31) % n),
+        );
+        items = arrangeItems(items, ids, 'rows', count, { gap: 18, order }) as WorkspaceImageItem[];
+      }
+      const endHeight = medianHeight(items);
+      expect(endHeight).toBeGreaterThanOrEqual(startHeight * 0.98);
+      expect(endHeight).toBeLessThanOrEqual(startHeight * 1.02);
+    }
+  });
+
+  it('preserves options.even (no lone-image row) after rows height compensation', () => {
+    const aspects = [1.5, 0.67, 1.33, 0.75, 1.0, 1.78];
+    let items: WorkspaceImageItem[] = Array.from({ length: 15 }, (_, i) => ({
+      ...item(`${i}`, i * 300, 0, i, 200),
+      imageAspect: aspects[i % aspects.length],
+      width: 200 * aspects[i % aspects.length],
+    }));
+    const ids = new Set(items.map((i) => i.id));
+    const medianHeight = (list: WorkspaceImageItem[]) => {
+      const sorted = list.map((i) => i.height).sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+
+    items = arrangeItems(items, ids, 'rows', 6, { gap: 18, even: true }) as WorkspaceImageItem[];
+    expect(hasLoneImage(items, 'rows')).toBe(false);
+    const startHeight = medianHeight(items);
+    expect(startHeight).toBeGreaterThanOrEqual(196);
+    expect(startHeight).toBeLessThanOrEqual(204);
+
+    for (let step = 0; step < 30; step++) {
+      const order = [...ids].sort(
+        (a, b) => ((Number(a) * 13 + step * 29) % 15) - ((Number(b) * 13 + step * 29) % 15),
+      );
+      items = arrangeItems(items, ids, 'rows', 6, {
+        gap: 18,
+        even: true,
+        order,
+      }) as WorkspaceImageItem[];
+      expect(hasLoneImage(items, 'rows')).toBe(false);
+    }
+    const endHeight = medianHeight(items);
+    expect(endHeight).toBeGreaterThanOrEqual(startHeight * 0.98);
+    expect(endHeight).toBeLessThanOrEqual(startHeight * 1.02);
   });
 
   it('fills rows and columns out to every edge of the block when asked to', () => {

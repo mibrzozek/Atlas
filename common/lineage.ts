@@ -71,6 +71,16 @@ export interface LineageGraph {
   bySourceFileId: ReadonlyMap<string, LineageMatch[]>;
 }
 
+/** Decodes basic XML character entities found in XMP attribute and element values */
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&apos;/g, '\u0027')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
 /** Extracts Lightroom/Adobe XMP lineage fields from the raw latin1 header chunk of an image */
 export function parseXmpLineage(rawChunk: string): XmpLineageMeta {
   const start = rawChunk.indexOf('<x:xmpmeta');
@@ -80,10 +90,15 @@ export function parseXmpLineage(rawChunk: string): XmpLineageMeta {
   const end = rawChunk.indexOf('</x:xmpmeta>', start);
   const xmp = end !== -1 ? rawChunk.slice(start, end + 12) : rawChunk.slice(start);
 
-  const pick = (attrRe: RegExp, elemRe?: RegExp): string | undefined => {
-    const m = attrRe.exec(xmp) ?? (elemRe !== undefined ? elemRe.exec(xmp) : null);
-    const val = m?.[1]?.trim();
-    return val !== undefined && val.length > 0 ? val : undefined;
+  const pick = (...res: RegExp[]): string | undefined => {
+    for (const re of res) {
+      const m = re.exec(xmp);
+      const val = m?.[1]?.trim();
+      if (val !== undefined && val.length > 0) {
+        return decodeXmlEntities(val);
+      }
+    }
+    return undefined;
   };
 
   const rawFileName = pick(
@@ -96,13 +111,20 @@ export function parseXmpLineage(rawChunk: string): XmpLineageMeta {
   );
   const derivedDocumentID = pick(
     /stRef:originalDocumentID="([^"]+)"/,
+    /<stRef:originalDocumentID>([^<]+)<\/stRef:originalDocumentID>/,
     /stRef:documentID="([^"]+)"/,
+    /<stRef:documentID>([^<]+)<\/stRef:documentID>/,
   );
   const preservedFileName = pick(
     /xmpMM:PreservedFileName="([^"]+)"/,
     /<xmpMM:PreservedFileName>([^<]+)<\/xmpMM:PreservedFileName>/,
   );
-  const dateTimeOriginal = pick(/exif:DateTimeOriginal="([^"]+)"/, /xmp:CreateDate="([^"]+)"/);
+  const dateTimeOriginal = pick(
+    /exif:DateTimeOriginal="([^"]+)"/,
+    /<exif:DateTimeOriginal>([^<]+)<\/exif:DateTimeOriginal>/,
+    /xmp:CreateDate="([^"]+)"/,
+    /<xmp:CreateDate>([^<]+)<\/xmp:CreateDate>/,
+  );
 
   return {
     ...(rawFileName !== undefined ? { rawFileName } : undefined),
@@ -239,6 +261,16 @@ function compareNaturalDesc(a: string, b: string): number {
   return b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' });
 }
 
+/** Parses ISO-8601 or colon-formatted EXIF timestamps (`YYYY:MM:DD HH:MM:SS`) into epoch ms */
+function parseExifDate(raw: string): number {
+  const normalized = raw
+    .trim()
+    .replace(/^(\d{4}):(\d{2}):(\d{2})(?:[ T](\d{2}:\d{2}:\d{2}))?/, (_, y, m, d, t) =>
+      t !== undefined ? `${y}-${m}-${d}T${t}` : `${y}-${m}-${d}`,
+    );
+  return Date.parse(normalized);
+}
+
 /** Picks the best candidate when multiple origin files share a generic digital filename (e.g. IMG_0001) */
 function disambiguateByDate(
   candidates: readonly { file: LineageFileRef; folderId: string }[],
@@ -252,7 +284,7 @@ function disambiguateByDate(
     return candidates[0];
   }
   const parsedXmpTime =
-    meta?.dateTimeOriginal !== undefined ? Date.parse(meta.dateTimeOriginal) : NaN;
+    meta?.dateTimeOriginal !== undefined ? parseExifDate(meta.dateTimeOriginal) : NaN;
   const targetTime = Number.isFinite(parsedXmpTime) ? parsedXmpTime : galleryFile.dateCreated;
   if (targetTime === undefined || !Number.isFinite(targetTime)) {
     return undefined;
@@ -495,21 +527,26 @@ export function buildLineageGraph(
   const edges = [...edgeMap.values()];
 
   // Barycenter ordering for galleries to minimize Bezier ribbon crossings
-  const galleryBarycenter = new Map<string, number>();
-  for (const gId of galleryBuckets.keys()) {
-    let weightedSum = 0;
-    let totalWeight = 0;
-    for (const edge of edges) {
-      if (edge.galleryFolderId === gId) {
-        const idx = sourceOrder.get(edge.sourceFolderId);
-        if (idx !== undefined) {
-          weightedSum += idx * edge.count;
-          totalWeight += edge.count;
-        }
+  const galleryAccum = new Map<string, { weightedSum: number; totalWeight: number }>();
+  for (const edge of edges) {
+    const idx = sourceOrder.get(edge.sourceFolderId);
+    if (idx !== undefined) {
+      const acc = galleryAccum.get(edge.galleryFolderId);
+      if (acc !== undefined) {
+        acc.weightedSum += idx * edge.count;
+        acc.totalWeight += edge.count;
+      } else {
+        galleryAccum.set(edge.galleryFolderId, {
+          weightedSum: idx * edge.count,
+          totalWeight: edge.count,
+        });
       }
     }
-    if (totalWeight > 0) {
-      galleryBarycenter.set(gId, weightedSum / totalWeight);
+  }
+  const galleryBarycenter = new Map<string, number>();
+  for (const [gId, acc] of galleryAccum) {
+    if (acc.totalWeight > 0) {
+      galleryBarycenter.set(gId, acc.weightedSum / acc.totalWeight);
     }
   }
 

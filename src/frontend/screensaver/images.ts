@@ -1,4 +1,6 @@
+import { EXIF_TOOL_PATH } from 'common/ExifIO';
 import { ScreensaverImage } from 'common/screensaver';
+import { isRawExtension } from '../../api/file';
 import type {
   ScreensaverImageForget,
   ScreensaverImageRequest,
@@ -71,6 +73,7 @@ export class ScreensaverImages {
         fallbackSrc: image.fallbackSrc,
         width: Math.max(1, Math.round(width)),
         height: Math.max(1, Math.round(height)),
+        exifToolPath: isRawExtension(image.src.split('.').pop() ?? '') ? EXIF_TOOL_PATH : undefined,
       };
       this.workerOf(image).postMessage(request);
     });

@@ -23,7 +23,7 @@ const FramePreview = ({
   onStep: (index: number) => void;
   onClose: () => void;
 }) => {
-  const { lineageStore } = useStore();
+  const { lineageStore, uiStore } = useStore();
   const match = matches[index];
   const roll = sourceOf(match);
   const gallery = galleryOf(match);
@@ -35,6 +35,19 @@ const FramePreview = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || uiStore.isLineageSettingsOpen) {
+        return;
+      }
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       if (e.key === 'ArrowLeft' && hasPrevious) {
         onStep(index - 1);
       } else if (e.key === 'ArrowRight' && hasNext) {
@@ -43,7 +56,7 @@ const FramePreview = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [index, hasPrevious, hasNext, onStep]);
+  }, [index, hasPrevious, hasNext, onStep, uiStore]);
 
   return (
     <section ref={self} className="lineage-preview" aria-label="Frame preview" tabIndex={-1}>

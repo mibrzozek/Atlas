@@ -15,9 +15,15 @@
  */
 
 import { execFile } from 'child_process';
-import fs from 'fs';
+import * as fs from 'fs';
+
+export const RAW_NO_EMBEDDED_PREVIEW_ERROR = 'RAW file has no embedded preview';
 
 const MAX_HEADER_READ = 256 * 1024;
+const PROBE_READ_SIZE = 128 * 1024;
+const MAX_PREVIEW_BYTES = 32 * 1024 * 1024;
+const MAX_CR3_BOXES = 512;
+const EXIFTOOL_TIMEOUT_MS = 15_000;
 const MAX_IFD_DEPTH = 6;
 const MAX_IFD_ENTRIES = 256;
 
@@ -84,36 +90,52 @@ export function readJpegDimensions(
 }
 
 /**
- * Checks if a JPEG already carries a non-default EXIF Orientation tag (2..8) in an APP1 segment.
+ * Checks if a JPEG already carries an EXIF Orientation tag (1..8) in an APP1 segment.
  */
 export function readJpegExifOrientation(jpeg: Uint8Array): number | undefined {
   if (jpeg.length < 16 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
     return undefined;
   }
   let pos = 2;
-  const limit = Math.min(jpeg.length - 4, 64 * 1024);
-  while (pos < limit && jpeg[pos] === 0xff) {
-    const marker = jpeg[pos + 1];
+  const limit = Math.min(jpeg.length - 4, 128 * 1024);
+  while (pos < limit) {
+    if (jpeg[pos] !== 0xff) {
+      break;
+    }
+    while (pos < limit && jpeg[pos] === 0xff) {
+      pos++;
+    }
+    if (pos >= jpeg.length) {
+      break;
+    }
+    const marker = jpeg[pos++];
     if (marker === 0xda || marker === 0xd9) {
       break;
     }
-    const segLen = (jpeg[pos + 2] << 8) | jpeg[pos + 3];
-    if (segLen < 2 || pos + 2 + segLen > jpeg.length) {
+    // Standalone markers without length
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      continue;
+    }
+    if (pos + 2 > jpeg.length) {
+      break;
+    }
+    const segLen = (jpeg[pos] << 8) | jpeg[pos + 1];
+    if (segLen < 2 || pos + segLen > jpeg.length) {
       break;
     }
     // APP1 with "Exif\0\0"
     if (
       marker === 0xe1 &&
       segLen >= 16 &&
-      jpeg[pos + 4] === 0x45 &&
-      jpeg[pos + 5] === 0x78 &&
-      jpeg[pos + 6] === 0x69 &&
-      jpeg[pos + 7] === 0x66 &&
-      jpeg[pos + 8] === 0x00 &&
-      jpeg[pos + 9] === 0x00
+      jpeg[pos + 2] === 0x45 &&
+      jpeg[pos + 3] === 0x78 &&
+      jpeg[pos + 4] === 0x69 &&
+      jpeg[pos + 5] === 0x66 &&
+      jpeg[pos + 6] === 0x00 &&
+      jpeg[pos + 7] === 0x00
     ) {
-      const tiffStart = pos + 10;
-      const tiffEnd = pos + 2 + segLen;
+      const tiffStart = pos + 8;
+      const tiffEnd = pos + segLen;
       const le = jpeg[tiffStart] === 0x49 && jpeg[tiffStart + 1] === 0x49;
       const be = jpeg[tiffStart] === 0x4d && jpeg[tiffStart + 1] === 0x4d;
       if (le || be) {
@@ -134,15 +156,15 @@ export function readJpegExifOrientation(jpeg: Uint8Array): number | undefined {
         }
       }
     }
-    pos += 2 + segLen;
+    pos += segLen;
   }
   return undefined;
 }
 
 /**
- * Losslessly injects a minimal 38-byte APP1 EXIF Orientation segment immediately after `FF D8`
- * when the outer RAW IFD0 specifies Orientation 2..8 and the extracted JPEG does not already
- * carry a non-default Orientation tag.
+ * Losslessly injects a minimal 36-byte APP1 EXIF Orientation segment after `FF D8` (or after
+ * a leading APP0 JFIF segment) when the outer RAW IFD0 specifies Orientation 2..8 and the
+ * extracted JPEG does not already carry an EXIF Orientation tag.
  */
 export function injectExifOrientation(jpeg: Uint8Array, orientation?: number): Uint8Array {
   if (
@@ -156,7 +178,7 @@ export function injectExifOrientation(jpeg: Uint8Array, orientation?: number): U
     return jpeg;
   }
   const existing = readJpegExifOrientation(jpeg);
-  if (existing !== undefined && existing >= 2 && existing <= 8) {
+  if (existing !== undefined) {
     return jpeg;
   }
 
@@ -202,11 +224,18 @@ export function injectExifOrientation(jpeg: Uint8Array, orientation?: number): U
     0x00,
   ]);
 
+  let insertPos = 2;
+  if (jpeg.length >= 6 && jpeg[2] === 0xff && jpeg[3] === 0xe0) {
+    const app0Len = (jpeg[4] << 8) | jpeg[5];
+    if (app0Len >= 2 && 4 + app0Len <= jpeg.length) {
+      insertPos = 4 + app0Len;
+    }
+  }
+
   const out = new Uint8Array(jpeg.length + app1.length);
-  out[0] = 0xff;
-  out[1] = 0xd8;
-  out.set(app1, 2);
-  out.set(jpeg.subarray(2), 2 + app1.length);
+  out.set(jpeg.subarray(0, insertPos), 0);
+  out.set(app1, insertPos);
+  out.set(jpeg.subarray(insertPos), insertPos + app1.length);
   return out;
 }
 
@@ -216,6 +245,9 @@ async function readSlice(
   offset: number,
   length: number,
 ): Promise<Uint8Array> {
+  if (length <= 0 || length > MAX_PREVIEW_BYTES) {
+    return new Uint8Array(0);
+  }
   const buf = Buffer.allocUnsafe(length);
   let totalRead = 0;
   while (totalRead < length) {
@@ -258,7 +290,7 @@ export function parseTiffPreviewCandidates(
   const readUintValue = (entryOffset: number, type: number, count: number): number[] => {
     const out: number[] = [];
     const valueOffset = entryOffset + 8;
-    const typeSize = type === 3 ? 2 : type === 4 ? 4 : 0;
+    const typeSize = type === 3 ? 2 : type === 4 || type === 13 ? 4 : 0;
     if (typeSize === 0 || count <= 0 || count > 16) {
       return out;
     }
@@ -432,7 +464,8 @@ export function parseRafPreviewCandidate(
 }
 
 /**
- * Parses Canon `.CR3` ISO-BMFF boxes to locate the `PRVW` (full-size preview) JPEG slice.
+ * Parses Canon `.CR3` ISO-BMFF boxes to locate the `PRVW` (full-size preview) JPEG slice
+ * and the `CMT1` IFD0 EXIF Orientation inside `moov` -> `uuid`.
  */
 async function extractCr3Preview(
   handle: fs.promises.FileHandle,
@@ -449,32 +482,35 @@ async function extractCr3Preview(
     return undefined;
   }
 
-  // Walk top-level boxes looking for UUID box containing PRVW
-  let pos = 0;
-  const view = new DataView(headerBuf.buffer, headerBuf.byteOffset, headerBuf.byteLength);
-  while (pos + 8 <= fileSize) {
+  const headerView = new DataView(headerBuf.buffer, headerBuf.byteOffset, headerBuf.byteLength);
+  const readBoxHeader = async (
+    boxPos: number,
+  ): Promise<{ size: number; type: string; headerLen: number } | undefined> => {
+    if (boxPos + 8 > fileSize) {
+      return undefined;
+    }
     let size = 0;
     let type = '';
     let headerLen = 8;
 
-    if (pos + 16 <= headerBuf.length) {
-      size = view.getUint32(pos, false);
+    if (boxPos + 16 <= headerBuf.length) {
+      size = headerView.getUint32(boxPos, false);
       type = String.fromCharCode(
-        headerBuf[pos + 4],
-        headerBuf[pos + 5],
-        headerBuf[pos + 6],
-        headerBuf[pos + 7],
+        headerBuf[boxPos + 4],
+        headerBuf[boxPos + 5],
+        headerBuf[boxPos + 6],
+        headerBuf[boxPos + 7],
       );
       if (size === 1) {
-        const hi = view.getUint32(pos + 8, false);
-        const lo = view.getUint32(pos + 12, false);
-        size = hi * 0x100000000 + lo;
+        size =
+          headerView.getUint32(boxPos + 8, false) * 0x100000000 +
+          headerView.getUint32(boxPos + 12, false);
         headerLen = 16;
       }
     } else {
-      const boxHead = await readSlice(handle, pos, 16);
+      const boxHead = await readSlice(handle, boxPos, 16);
       if (boxHead.length < 8) {
-        break;
+        return undefined;
       }
       const bv = new DataView(boxHead.buffer, boxHead.byteOffset, boxHead.byteLength);
       size = bv.getUint32(0, false);
@@ -486,11 +522,62 @@ async function extractCr3Preview(
     }
 
     if (size < headerLen) {
+      return undefined;
+    }
+    return { size, type, headerLen };
+  };
+
+  let orientation: number | undefined;
+  let previewJpeg: Uint8Array | undefined;
+  let boxesVisited = 0;
+
+  // Walk top-level boxes looking for moov (CMT1 orientation) and UUID box containing PRVW
+  let pos = 0;
+  while (pos + 8 <= fileSize && boxesVisited < MAX_CR3_BOXES) {
+    boxesVisited++;
+    const box = await readBoxHeader(pos);
+    if (box === undefined) {
       break;
+    }
+    const { size, type, headerLen } = box;
+
+    if (type === 'moov' && orientation === undefined) {
+      const moovEnd = Math.min(pos + size, fileSize);
+      let childPos = pos + headerLen;
+      while (childPos + 8 <= moovEnd && boxesVisited < MAX_CR3_BOXES && orientation === undefined) {
+        boxesVisited++;
+        const child = await readBoxHeader(childPos);
+        if (child === undefined) {
+          break;
+        }
+        if (child.type === 'uuid' && child.size > child.headerLen + 16) {
+          const uuidEnd = Math.min(childPos + child.size, moovEnd);
+          let subPos = childPos + child.headerLen + 16;
+          while (subPos + 8 <= uuidEnd && boxesVisited < MAX_CR3_BOXES) {
+            boxesVisited++;
+            const sub = await readBoxHeader(subPos);
+            if (sub === undefined) {
+              break;
+            }
+            if (sub.type === 'CMT1' && sub.size > sub.headerLen + 16) {
+              const cmt1Len = Math.min(sub.size - sub.headerLen, 64 * 1024);
+              const cmt1Offset = subPos + sub.headerLen;
+              const cmt1Buf =
+                cmt1Offset + cmt1Len <= headerBuf.length
+                  ? headerBuf.subarray(cmt1Offset, cmt1Offset + cmt1Len)
+                  : await readSlice(handle, cmt1Offset, cmt1Len);
+              orientation = parseTiffPreviewCandidates(cmt1Buf, cmt1Buf.length).orientation;
+              break;
+            }
+            subPos += sub.size;
+          }
+        }
+        childPos += child.size;
+      }
     }
 
     // Canon PRVW UUID box (eaf42b5e-1c98-4b88-b9fb-b7dc406e4d16) starts right after moov
-    if (type === 'uuid' && size > 64) {
+    if (type === 'uuid' && previewJpeg === undefined && size > 64) {
       const uuidHead = await readSlice(handle, pos + headerLen, 64);
       // Locate 'PRVW' sub-box inside UUID payload (handles both 0-byte and 8-byte UUID sub-header padding)
       let prvwIdx = -1;
@@ -509,19 +596,23 @@ async function extractCr3Preview(
         const uv = new DataView(uuidHead.buffer, uuidHead.byteOffset, uuidHead.byteLength);
         const jpegLen = uv.getUint32(prvwIdx + 16, false);
         const jpegOffset = pos + headerLen + prvwIdx + 20;
-        if (jpegLen > 1024 && jpegOffset + jpegLen <= fileSize) {
+        if (jpegLen > 1024 && jpegLen <= MAX_PREVIEW_BYTES && jpegOffset + jpegLen <= fileSize) {
           const jpeg = await readSlice(handle, jpegOffset, jpegLen);
           if (jpeg.length >= 2 && jpeg[0] === 0xff && jpeg[1] === 0xd8) {
-            return jpeg;
+            previewJpeg = jpeg;
           }
         }
       }
     }
 
+    if (previewJpeg !== undefined && orientation !== undefined) {
+      break;
+    }
+
     pos += size;
   }
 
-  return undefined;
+  return previewJpeg !== undefined ? injectExifOrientation(previewJpeg, orientation) : undefined;
 }
 
 /**
@@ -566,8 +657,11 @@ export async function extractRawPreviewFast(filePath: string): Promise<Uint8Arra
     candidates.sort((a, b) => b.length - a.length);
 
     for (const cand of candidates) {
-      // Probe only the first 64 KB first to verify SOI + browser-decodable SOF0/1/2 (skips 17 MB SOF3 lossless RAW strips instantly!)
-      const probeLen = Math.min(cand.length, 64 * 1024);
+      if (cand.length > MAX_PREVIEW_BYTES) {
+        continue;
+      }
+      // Probe only the first 128 KB first to verify SOI + browser-decodable SOF0/1/2 (skips 17 MB SOF3 lossless RAW strips instantly!)
+      const probeLen = Math.min(cand.length, PROBE_READ_SIZE);
       const probe = await readSlice(handle, cand.offset, probeLen);
       const dims = readJpegDimensions(probe);
       if (dims === undefined || Math.max(dims.width, dims.height) < 320) {
@@ -588,7 +682,8 @@ export async function extractRawPreviewFast(filePath: string): Promise<Uint8Arra
 
 /**
  * Tier 2 fallback: invokes bundled ExifTool directly with `-b` to extract the embedded JPEG
- * preview. Callers should serialize/rate-limit this (e.g. concurrency <= 2) from a central
+ * preview, and injects EXIF Orientation if the extracted JPEG lacks one.
+ * Callers should serialize/rate-limit this (e.g. concurrency <= 2) from a central
  * queue initialized with `exifToolPath` from the renderer (never using `__dirname` in a worker).
  */
 export async function extractRawPreviewWithExifTool(
@@ -602,7 +697,12 @@ export async function extractRawPreviewWithExifTool(
         execFile(
           exifToolPath,
           ['-charset', 'filename=utf8', '-b', tag, filePath],
-          { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+          {
+            encoding: 'buffer',
+            maxBuffer: 64 * 1024 * 1024,
+            timeout: EXIFTOOL_TIMEOUT_MS,
+            windowsHide: true,
+          },
           (err, out) => {
             if (err && (!out || out.length < 1024)) {
               reject(err);
@@ -613,7 +713,27 @@ export async function extractRawPreviewWithExifTool(
         );
       });
       if (stdout.length > 1024 && stdout[0] === 0xff && stdout[1] === 0xd8) {
-        return new Uint8Array(stdout.buffer, stdout.byteOffset, stdout.byteLength);
+        const jpeg = new Uint8Array(stdout.buffer, stdout.byteOffset, stdout.byteLength);
+        if (readJpegExifOrientation(jpeg) !== undefined) {
+          return jpeg;
+        }
+        try {
+          const orientOut = await new Promise<string>((resolve, reject) => {
+            execFile(
+              exifToolPath,
+              ['-charset', 'filename=utf8', '-n', '-s3', '-Orientation', filePath],
+              { encoding: 'utf8', timeout: EXIFTOOL_TIMEOUT_MS, windowsHide: true },
+              (err, out) => (out ? resolve(out) : reject(err)),
+            );
+          });
+          const orientation = Number.parseInt(orientOut.trim(), 10);
+          if (orientation >= 2 && orientation <= 8) {
+            return injectExifOrientation(jpeg, orientation);
+          }
+        } catch {
+          // Best-effort orientation read
+        }
+        return jpeg;
       }
     } catch {
       // Try next tag

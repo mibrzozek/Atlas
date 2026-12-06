@@ -7,7 +7,7 @@ let activeExifToolJobs = 0;
 const exifToolWaiters: Array<() => void> = [];
 
 async function withExifToolSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (activeExifToolJobs >= MAX_EXIFTOOL_CONCURRENCY) {
+  while (activeExifToolJobs >= MAX_EXIFTOOL_CONCURRENCY) {
     await new Promise<void>((resolve) => exifToolWaiters.push(resolve));
   }
   activeExifToolJobs++;

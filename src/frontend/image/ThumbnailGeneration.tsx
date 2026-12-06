@@ -46,7 +46,7 @@ const MAX_JOBS_PER_WORKER = 4;
 const JOB_TIMEOUT = 10000;
 const RAW_JOB_TIMEOUT = 20000;
 
-type Callback = (success: boolean) => void;
+type Callback = (success: boolean, error?: string) => void;
 
 interface Job {
   msg: IThumbnailMessage;
@@ -80,7 +80,10 @@ function dispatchJobs() {
       const timeoutMs = isRawExtension(path.extname(job.msg.filePath))
         ? RAW_JOB_TIMEOUT
         : JOB_TIMEOUT;
-      job.timer = window.setTimeout(() => finishJob(id, false), timeoutMs);
+      job.timer = window.setTimeout(
+        () => finishJob(id, false, 'Thumbnail generation timed out'),
+        timeoutMs,
+      );
       workerLoad[worker]++;
       workers[worker].postMessage(job.msg);
     }
@@ -88,7 +91,7 @@ function dispatchJobs() {
 }
 
 /** @returns Whether a job was found for the given file ID */
-function finishJob(id: ID, success: boolean): boolean {
+function finishJob(id: ID, success: boolean, error?: string): boolean {
   const job = jobs.get(id);
   if (job === undefined) {
     return false;
@@ -98,7 +101,7 @@ function finishJob(id: ID, success: boolean): boolean {
   if (job.worker !== undefined) {
     workerLoad[job.worker]--;
   }
-  job.callbacks.forEach((cb) => cb(success));
+  job.callbacks.forEach((cb) => cb(success, error));
   dispatchJobs();
   return true;
 }
@@ -115,7 +118,8 @@ export const generateThumbnailUsingWorker = (
   background = false,
 ): Promise<void> =>
   new Promise<void>((resolve, reject) => {
-    const callback: Callback = (success) => (success ? resolve() : reject());
+    const callback: Callback = (success, error) =>
+      success ? resolve() : reject(new Error(error ?? 'Could not generate thumbnail'));
 
     // Might already be requested earlier
     const existingJob = jobs.get(file.id);
@@ -158,10 +162,10 @@ export const useWorkerListener = () => {
   useEffect(() => {
     for (let i = 0; i < workers.length; i++) {
       workers[i].onmessage = (e: { data: IThumbnailMessageResponse }) => {
-        const { fileId, ok } = e.data;
+        const { fileId, ok, error } = e.data;
         const success = ok !== false;
 
-        if (!finishJob(fileId, success)) {
+        if (!finishJob(fileId, success, error)) {
           console.debug(
             'No callbacks found for fileId after thumbnail job:',
             fileId,
@@ -174,7 +178,7 @@ export const useWorkerListener = () => {
         console.error('Could not generate thumbnail', `worker ${i}`, err);
         const fileId = err.message;
 
-        if (!finishJob(fileId, false)) {
+        if (!finishJob(fileId, false, 'Thumbnail worker error')) {
           console.debug(
             'No callbacks found for fileId after unsuccessful thumbnail creation:',
             fileId,

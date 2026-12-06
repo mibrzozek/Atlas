@@ -244,30 +244,38 @@ export function drawVideoBackdrop(
   bloomOverride?: number,
   playheadTime: number = time,
 ): void {
-  if (width <= 0 || height <= 0) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     return;
   }
-  const number = (name: BackdropNumber) => backdropNumber(backdrop, name);
+  const safeTime = Number.isFinite(time) ? time : 0;
+  const safePlayheadTime = Number.isFinite(playheadTime) ? playheadTime : safeTime;
+  const number = (name: BackdropNumber) => {
+    const val = backdropNumber(backdrop, name);
+    const fallback = name === 'count' ? usualCount(backdrop.kind) : BACKDROP_NUMBERS[name].usual;
+    return Number.isFinite(val) ? val : fallback;
+  };
   const seed = number('seed');
-  const grain = number('grain');
+  const grain = clamp(number('grain'), 0, 1);
+  const rawScale = number('scale');
+  const scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1;
   const { baseColor, colors } = resolvedBackdropColors(backdrop);
 
   const params: DrawParams = {
     baseColor,
     colors,
-    t: time * number('speed') + seed * 1.37,
-    intensity: number('intensity'),
-    blur: number('blur'),
-    count: number('count'),
-    scale: number('scale'),
-    spread: number('spread'),
+    t: safeTime * number('speed') + seed * 1.37,
+    intensity: Math.max(0, number('intensity')),
+    blur: Math.max(0, number('blur')),
+    count: Math.max(0, Math.round(number('count'))),
+    scale,
+    spread: Math.max(0, number('spread')),
     angle: number('angle'),
     seed,
-    kick: beatKick(playheadTime, beats),
+    kick: beatKick(safePlayheadTime, beats),
     bloom:
-      bloomOverride !== undefined
+      bloomOverride !== undefined && Number.isFinite(bloomOverride)
         ? clamp(bloomOverride, 0, 1)
-        : backdropBloomAt(playheadTime, motions),
+        : backdropBloomAt(safePlayheadTime, motions),
   };
 
   context.save();
@@ -295,7 +303,7 @@ export function drawVideoBackdrop(
   context.restore();
 
   if (grain > 0.01) {
-    drawGrain(context, width, height, time, grain);
+    drawGrain(context, width, height, safeTime, grain);
   }
   context.restore();
 }
@@ -568,14 +576,16 @@ function fbmTopo(x: number, y: number, seedInt: number, detail: number): number 
 
 /** Smoothly samples a hex colour at `u` (0..1) across a multi-stop palette */
 function samplePaletteRgba(colors: readonly string[], u: number, alpha: number): string {
+  const safeAlpha = Number.isFinite(alpha) ? clamp(alpha, 0, 1) : 0;
   const n = colors.length;
   if (n === 0) {
-    return `rgba(255, 255, 255, ${clamp(alpha, 0, 1).toFixed(3)})`;
+    return `rgba(255, 255, 255, ${safeAlpha.toFixed(3)})`;
   }
   if (n === 1) {
-    return hexToRgba(colors[0], alpha);
+    return hexToRgba(colors[0], safeAlpha);
   }
-  const scaled = clamp(u, 0, 1) * (n - 1);
+  const safeU = Number.isFinite(u) ? u : 0;
+  const scaled = clamp(safeU, 0, 1) * (n - 1);
   const i0 = Math.floor(scaled);
   const i1 = Math.min(n - 1, i0 + 1);
   const f = scaled - i0;
@@ -584,7 +594,7 @@ function samplePaletteRgba(colors: readonly string[], u: number, alpha: number):
   const r = Math.round(lerp((c0 >> 16) & 255, (c1 >> 16) & 255, f));
   const g = Math.round(lerp((c0 >> 8) & 255, (c1 >> 8) & 255, f));
   const b = Math.round(lerp(c0 & 255, c1 & 255, f));
-  return `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0, 1).toFixed(3)})`;
+  return `rgba(${r}, ${g}, ${b}, ${safeAlpha.toFixed(3)})`;
 }
 
 /**
@@ -1133,27 +1143,22 @@ function drawEclipse(context: BackdropContext, width: number, height: number, p:
     const arcSpan = 0.32 + 0.22 * align;
     const fx = Math.cos(baseAngle) * (ringR + flareLen * 0.28);
     const fy = Math.sin(baseAngle) * (ringR + flareLen * 0.28);
-    const fGrad = gctx.createRadialGradient(
-      Math.cos(baseAngle) * ringR,
-      Math.sin(baseAngle) * ringR,
-      ringR * 0.05,
-      fx,
-      fy,
-      Math.max(12, flareLen),
-    );
+    const flareR = Math.max(10, flareLen * (0.7 + arcSpan * 0.4));
     const colU = (frac + 0.15 * Math.sin(t * 0.3 + phase)) % 1;
     const flareAlpha = clamp((0.28 + 0.52 * align) * glowStrength, 0, 0.96);
-    fGrad.addColorStop(0, samplePaletteRgba(colors, colU < 0 ? colU + 1 : colU, flareAlpha));
-    fGrad.addColorStop(0.5, samplePaletteRgba(colors, (colU + 0.25 + 1) % 1, flareAlpha * 0.36));
-    fGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
     gctx.save();
     gctx.translate(fx, fy);
     gctx.rotate(baseAngle + Math.PI / 2);
     gctx.scale(1.65 + 0.4 * spread, 0.55 + 0.2 * blur);
+    // Gradient in local flare coordinates around (0, 0) so Canvas 2D does not double-transform it
+    const fGrad = gctx.createRadialGradient(0, flareR * 0.28, flareR * 0.05, 0, 0, flareR);
+    fGrad.addColorStop(0, samplePaletteRgba(colors, colU < 0 ? colU + 1 : colU, flareAlpha));
+    fGrad.addColorStop(0.5, samplePaletteRgba(colors, (colU + 0.25 + 1) % 1, flareAlpha * 0.36));
+    fGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     gctx.fillStyle = fGrad;
     gctx.beginPath();
-    gctx.arc(0, 0, Math.max(10, flareLen * (0.7 + arcSpan * 0.4)), 0, Math.PI * 2);
+    gctx.arc(0, 0, flareR, 0, Math.PI * 2);
     gctx.fill();
     gctx.restore();
   }
@@ -1344,11 +1349,12 @@ function drawGrain(
 }
 
 function hexToRgba(hex: string, alpha: number): string {
+  const safeAlpha = Number.isFinite(alpha) ? clamp(alpha, 0, 1) : 0;
   const n = parseInt(hex.slice(1), 16);
   const r = (n >> 16) & 255;
   const g = (n >> 8) & 255;
   const b = n & 255;
-  return `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0, 1).toFixed(3)})`;
+  return `rgba(${r}, ${g}, ${b}, ${safeAlpha.toFixed(3)})`;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;

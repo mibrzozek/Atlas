@@ -6,6 +6,7 @@ import StreamZip from 'node-stream-zip';
 import ExifIO, { EXIF_TOOL_PATH } from 'common/ExifIO';
 import { thumbnailMaxSize } from 'common/config';
 import { encodeFilePath, getThumbnailPath } from 'common/fs';
+import { RAW_NO_EMBEDDED_PREVIEW_ERROR } from 'common/raw-preview';
 import { FileDTO, IMG_EXTENSIONS_TYPE } from '../../api/file';
 import { ClientFile } from '../entities/File';
 import ExrLoader from './ExrLoader';
@@ -155,13 +156,15 @@ class ImageLoader {
         break;
       case 'rawLoader':
         if (this.unpreviewableRawPaths.has(absolutePath)) {
-          throw new Error('RAW file has no embedded preview');
+          throw new Error(RAW_NO_EMBEDDED_PREVIEW_ERROR);
         }
         try {
           await generateThumbnailUsingWorker(file, thumbnailPath, background);
           updateThumbnailPath(file, thumbnailPath);
         } catch (err) {
-          this.unpreviewableRawPaths.add(absolutePath);
+          if (err instanceof Error && err.message === RAW_NO_EMBEDDED_PREVIEW_ERROR) {
+            this.unpreviewableRawPaths.add(absolutePath);
+          }
           throw err;
         }
         break;

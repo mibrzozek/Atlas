@@ -23,6 +23,45 @@ const Filmstrip = ({
 }) => {
   const strip = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ left: false, right: false });
+  const [loadedIds, setLoadedIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  useEffect(() => {
+    const root = strip.current;
+    if (root === null) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const newlyVisible: string[] = [];
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const fileId = (entry.target as HTMLElement).dataset.fileId;
+            if (fileId !== undefined) {
+              newlyVisible.push(fileId);
+            }
+            observer.unobserve(entry.target);
+          }
+        }
+        if (newlyVisible.length > 0) {
+          setLoadedIds((prev) => {
+            if (newlyVisible.every((id) => prev.has(id))) {
+              return prev;
+            }
+            const next = new Set(prev);
+            for (const id of newlyVisible) {
+              next.add(id);
+            }
+            return next;
+          });
+        }
+      },
+      { root, rootMargin: '0px 240px' },
+    );
+    for (const child of Array.from(root.children)) {
+      observer.observe(child);
+    }
+    return () => observer.disconnect();
+  }, [matches]);
 
   const measure = useCallback(() => {
     const el = strip.current;
@@ -123,11 +162,16 @@ const Filmstrip = ({
             key={`${match.sourceFile.id}::${match.galleryFile.id}`}
             type="button"
             className="lineage-frame-tile"
+            data-file-id={match.galleryFile.id}
             aria-current={index === current}
             data-tooltip={`Show ${match.galleryFile.name} large, beside its original`}
             onClick={() => onOpen(index)}
           >
-            <FrameThumb fileId={match.galleryFile.id} name={match.galleryFile.name} />
+            <FrameThumb
+              fileId={match.galleryFile.id}
+              name={match.galleryFile.name}
+              isVisible={loadedIds.has(match.galleryFile.id)}
+            />
             <div className="lineage-frame-labels">
               <span className="lineage-frame-export">{match.galleryFile.name}</span>
               <span className="lineage-frame-source">from {match.sourceFile.name}</span>
@@ -141,10 +185,21 @@ const Filmstrip = ({
 };
 
 /** An export in the strip, shown from its thumbnail once that is ready */
-const FrameThumb = ({ fileId, name }: { fileId: string; name: string }) => {
+const FrameThumb = ({
+  fileId,
+  name,
+  isVisible,
+}: {
+  fileId: string;
+  name: string;
+  isVisible: boolean;
+}) => {
   const { lineageStore } = useStore();
   const [src, setSrc] = useState<string>();
   useEffect(() => {
+    if (!isVisible) {
+      return;
+    }
     let isCurrent = true;
     void lineageStore.frameSrc(fileId).then((found) => {
       if (isCurrent) {
@@ -154,7 +209,7 @@ const FrameThumb = ({ fileId, name }: { fileId: string; name: string }) => {
     return () => {
       isCurrent = false;
     };
-  }, [fileId, lineageStore]);
+  }, [fileId, isVisible, lineageStore]);
   return (
     <div className="lineage-frame-thumb">
       {src !== undefined && <img src={src} alt={name} decoding="async" />}

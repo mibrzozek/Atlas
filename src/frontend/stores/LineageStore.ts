@@ -21,7 +21,7 @@ import { encodeFilePath } from 'common/fs';
 import { LineageCacheRow, LineageDatabase } from '../../backend/lineage-db';
 import { AppToaster } from '../components/Toaster';
 import { ClientLocation } from '../entities/Location';
-import { ClientStringSearchCriteria } from '../entities/SearchCriteria';
+import { folderCriteria } from '../entities/SearchCriteria';
 import RootStore from './RootStore';
 
 export type LocationLineageRole = 'origin' | 'gallery' | 'off';
@@ -31,6 +31,12 @@ const MEDIUMS_STORAGE_KEY = 'atlas-lineage-mediums-v1';
 const SHOWN_STORAGE_KEY = 'atlas-lineage-shown-v2';
 const XMP_HEADER_BYTES = 128 * 1024;
 const SCAN_CONCURRENCY = 16;
+const CACHE_FLUSH_BATCH = 64;
+const HIGHLIGHT_WAIT_MS = 5000;
+
+const samePath = (a: string, b: string): boolean =>
+  a.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() ===
+  b.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
 const EMPTY_GRAPH: LineageGraph = {
   sources: [],
@@ -80,6 +86,11 @@ class LineageStore {
   private readonly rootStore: RootStore;
   private readonly db: LineageDatabase;
   private scanToken = 0;
+  private inspectToken = 0;
+  private inspectWhenDisposer: (() => void) | undefined;
+  private highlightDisposer: (() => void) | undefined;
+  private readonly pendingFrameSrc = new Map<string, Promise<string | undefined>>();
+  private readonly pendingPreviewSrc = new Map<string, Promise<string | undefined>>();
 
   /** Map of Atlas Location ID -> 'origin' (film rolls / digital RAW shoots) | 'gallery' | 'off' */
   readonly roles = observable.map<string, LocationLineageRole>();
@@ -186,7 +197,7 @@ class LineageStore {
   /** Auto-assigns sensible default roles to any Atlas Location that hasn't been configured yet */
   @action ensureDefaultRoles(): void {
     let changed = false;
-    for (const loc of this.rootStore.locationStore.locationList) {
+    for (const loc of this.rootStore.locationStore.locationList.slice()) {
       if (this.roles.has(loc.id)) {
         continue;
       }
@@ -217,16 +228,16 @@ class LineageStore {
 
   /** The Sources with unedited files: scans, a folder per roll, or shoots */
   @computed get originLocations(): ClientLocation[] {
-    return this.rootStore.locationStore.locationList.filter(
-      (loc) => this.roleOf(loc.id) === 'origin',
-    );
+    return this.rootStore.locationStore.locationList
+      .slice()
+      .filter((loc) => this.roleOf(loc.id) === 'origin');
   }
 
   /** The Sources edits are exported into */
   @computed get galleryLocations(): ClientLocation[] {
-    return this.rootStore.locationStore.locationList.filter(
-      (loc) => this.roleOf(loc.id) === 'gallery',
-    );
+    return this.rootStore.locationStore.locationList
+      .slice()
+      .filter((loc) => this.roleOf(loc.id) === 'gallery');
   }
 
   @computed get originLocationIds(): string[] {
@@ -280,9 +291,18 @@ class LineageStore {
       this.lastError = undefined;
     });
 
+    const pendingCacheRows: LineageCacheRow[] = [];
+    const flushCache = async () => {
+      if (pendingCacheRows.length === 0) {
+        return;
+      }
+      const rows = pendingCacheRows.splice(0, pendingCacheRows.length);
+      await this.db.saveMany(rows);
+    };
+
     try {
       const locationMeta = new Map<string, { name: string; path: string }>();
-      for (const loc of locationStore.locationList) {
+      for (const loc of locationStore.locationList.slice()) {
         locationMeta.set(loc.id, { name: loc.name, path: loc.path });
       }
 
@@ -340,7 +360,6 @@ class LineageStore {
         this.scanProgress = { done: 0, total: toRead.length };
       });
 
-      const newCacheRows: LineageCacheRow[] = [];
       for (let i = 0; i < toRead.length; i += SCAN_CONCURRENCY) {
         if (token !== this.scanToken) {
           return;
@@ -351,12 +370,18 @@ class LineageStore {
           const f = batch[j];
           const meta = metas[j];
           xmpMap.set(f.id, meta);
-          newCacheRows.push({
+          pendingCacheRows.push({
             fileId: f.id,
             mtime: f.dateModified instanceof Date ? f.dateModified.getTime() : 0,
             size: f.size,
             meta,
           });
+        }
+        if (pendingCacheRows.length >= CACHE_FLUSH_BATCH) {
+          await flushCache();
+        }
+        if (token !== this.scanToken) {
+          return;
         }
         runInAction(() => {
           this.scanProgress = {
@@ -366,9 +391,12 @@ class LineageStore {
         });
       }
 
-      if (newCacheRows.length > 0) {
-        await this.db.saveMany(newCacheRows);
+      await flushCache();
+      if (token !== this.scanToken) {
+        return;
       }
+
+      await this.db.pruneExcept(new Set(rawGalleries.map((f) => f.id)));
       if (token !== this.scanToken) {
         return;
       }
@@ -389,29 +417,55 @@ class LineageStore {
         this.scanProgress = undefined;
         this.lastError = e instanceof Error ? e.message : String(e);
       });
+    } finally {
+      await flushCache().catch(() => undefined);
     }
   }
 
-  /** Navigates Atlas's main Library straight to a film roll, digital shoot, or gallery folder */
   /**
    * Lineage opened on a folder of the Sources panel: an origin Source shows only its own rolls; a roll or a
    * gallery, or a folder inside one, is inspected alone with what it is linked to
    */
   @action.bound async inspectFolder(path: string): Promise<void> {
+    const token = ++this.inspectToken;
+    this.inspectWhenDisposer?.();
+    this.inspectWhenDisposer = undefined;
+
     const { uiStore, locationStore } = this.rootStore;
     uiStore.openLineage();
-    const origin = this.originLocations.find((location) => location.path === path);
+    const origin = this.originLocations.find((location) => samePath(location.path, path));
     if (origin !== undefined) {
       this.showOrigins(new Set([origin.id]));
       return;
     }
-    await when(() => this.hasScanned && !this.isScanning);
+
+    if ((!this.hasScanned && this.lastError === undefined) || this.isScanning) {
+      await new Promise<void>((resolve) => {
+        const disposer = when(
+          () => (this.hasScanned || this.lastError !== undefined) && !this.isScanning,
+          () => {
+            this.inspectWhenDisposer = undefined;
+            resolve();
+          },
+        );
+        this.inspectWhenDisposer = () => {
+          disposer();
+          resolve();
+        };
+      });
+    }
+    if (token !== this.inspectToken || this.lastError !== undefined) {
+      return;
+    }
+
     const node = lineageNodeAt(this.graph, path);
     if (node !== undefined) {
       uiStore.openLineage({ ...node, inspect: true });
     } else {
-      const isGallery = this.galleryLocations.some((location) => location.path === path);
-      const isSource = locationStore.locationList.some((location) => location.path === path);
+      const isGallery = this.galleryLocations.some((location) => samePath(location.path, path));
+      const isSource = locationStore.locationList
+        .slice()
+        .some((location) => samePath(location.path, path));
       AppToaster.show(
         {
           message: isGallery
@@ -430,31 +484,51 @@ class LineageStore {
    * Where the drawer shows an export from: its thumbnail, made first when it is missing, never the
    * full-size file (decoding those froze switching between folders). Undefined when it cannot be shown.
    */
-  async frameSrc(fileId: string): Promise<string | undefined> {
-    const { workspaceStore, imageLoader } = this.rootStore;
-    const source = (await workspaceStore.fetchImageSources([fileId])).get(fileId);
-    if (source === undefined) {
-      return undefined;
+  frameSrc(fileId: string): Promise<string | undefined> {
+    const inFlight = this.pendingFrameSrc.get(fileId);
+    if (inFlight !== undefined) {
+      return inFlight;
     }
-    try {
-      const target = { ...source.file, thumbnailPath: source.path, setThumbnailPath: () => {} };
-      await imageLoader.ensureThumbnail(target, true);
-      return source.src;
-    } catch {
-      return undefined;
-    }
+    const promise = (async (): Promise<string | undefined> => {
+      const { workspaceStore, imageLoader } = this.rootStore;
+      const source = (await workspaceStore.fetchImageSources([fileId])).get(fileId);
+      if (source === undefined) {
+        return undefined;
+      }
+      try {
+        const target = { ...source.file, thumbnailPath: source.path, setThumbnailPath: () => {} };
+        await imageLoader.ensureThumbnail(target, true);
+        return source.src;
+      } catch {
+        return undefined;
+      }
+    })().finally(() => {
+      this.pendingFrameSrc.delete(fileId);
+    });
+    this.pendingFrameSrc.set(fileId, promise);
+    return promise;
   }
 
   /** A frame shown large: the file itself when the browser can show it, else its thumbnail */
-  async previewSrc(fileId: string): Promise<string | undefined> {
-    const { workspaceStore, imageLoader } = this.rootStore;
-    const source = (await workspaceStore.fetchImageSources([fileId])).get(fileId);
-    if (source === undefined) {
-      return undefined;
+  previewSrc(fileId: string): Promise<string | undefined> {
+    const inFlight = this.pendingPreviewSrc.get(fileId);
+    if (inFlight !== undefined) {
+      return inFlight;
     }
-    return imageLoader.isShownDirectly(source.file.extension)
-      ? encodeFilePath(source.file.absolutePath)
-      : this.frameSrc(fileId);
+    const promise = (async (): Promise<string | undefined> => {
+      const { workspaceStore, imageLoader } = this.rootStore;
+      const source = (await workspaceStore.fetchImageSources([fileId])).get(fileId);
+      if (source === undefined) {
+        return undefined;
+      }
+      return imageLoader.isShownDirectly(source.file.extension)
+        ? encodeFilePath(source.file.absolutePath)
+        : this.frameSrc(fileId);
+    })().finally(() => {
+      this.pendingPreviewSrc.delete(fileId);
+    });
+    this.pendingPreviewSrc.set(fileId, promise);
+    return promise;
   }
 
   /** A folder shown in the library, and opened and selected in the Sources panel */
@@ -463,22 +537,43 @@ class LineageStore {
     highlightFileId?: string,
   ): void {
     const { uiStore, fileStore } = this.rootStore;
+    const prevModified = fileStore.fileListLastModified;
+    this.highlightDisposer?.();
+    this.highlightDisposer = undefined;
+
     uiStore.closeLineage();
     uiStore.openLibrary();
-    uiStore.replaceSearchCriterias([
-      new ClientStringSearchCriteria('absolutePath', folder.folderPath, 'startsWith'),
-    ]);
+    uiStore.replaceSearchCriterias([folderCriteria(folder.folderPath.replace(/[\\/]+$/, ''))]);
     uiStore.revealInSources(folder.locationId, folder.folderPath);
+
     if (highlightFileId !== undefined) {
-      setTimeout(() => {
+      const selectTarget = () => {
         const idx = fileStore.getIndex(highlightFileId);
-        if (idx !== undefined) {
-          const file = fileStore.fileList[idx];
-          if (file !== undefined) {
-            uiStore.selectFile(file, true);
-          }
+        if (idx !== undefined && idx >= 0 && idx < fileStore.fileList.length) {
+          uiStore.selectFile(fileStore.fileList[idx], true);
         }
-      }, 250);
+      };
+      let timeoutId = 0;
+      const disposer = when(
+        () => {
+          void fileStore.fileList.length;
+          return fileStore.fileListLastModified !== prevModified;
+        },
+        () => {
+          window.clearTimeout(timeoutId);
+          this.highlightDisposer = undefined;
+          selectTarget();
+        },
+      );
+      timeoutId = window.setTimeout(() => {
+        disposer();
+        this.highlightDisposer = undefined;
+        selectTarget();
+      }, HIGHLIGHT_WAIT_MS);
+      this.highlightDisposer = () => {
+        window.clearTimeout(timeoutId);
+        disposer();
+      };
     }
   }
 }

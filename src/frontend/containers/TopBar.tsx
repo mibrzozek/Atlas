@@ -59,7 +59,7 @@ const TopBar = observer(() => {
 
         {/* While the bar above the gallery is hidden, what changes how the gallery looks moves up here */}
         {isBarHidden && uiStore.activeWorkspace !== undefined && <WorkspaceTools />}
-        {isBarHidden && uiStore.activeWorkspace === undefined && (
+        {isBarHidden && uiStore.activeWorkspace === undefined && !uiStore.isLineageOpen && (
           <>
             <CollageCommands />
             <ShuffleCommand />

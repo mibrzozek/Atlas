@@ -2,7 +2,11 @@ import fse from 'fs-extra';
 import path from 'path';
 
 import { thumbnailFormat, thumbnailMaxSize } from 'common/config';
-import { extractRawPreviewFast, extractRawPreviewWithExifTool } from 'common/raw-preview';
+import {
+  extractRawPreviewFast,
+  extractRawPreviewWithExifTool,
+  RAW_NO_EMBEDDED_PREVIEW_ERROR,
+} from 'common/raw-preview';
 import { isRawExtension } from '../../api/file';
 import { IThumbnailMessage, IThumbnailMessageResponse } from '../image/ThumbnailGeneration';
 import TifLoader from '../image/TifLoader';
@@ -15,7 +19,7 @@ async function runSerializedExifToolFallback(
   filePath: string,
   exifToolPath: string,
 ): Promise<Uint8Array | undefined> {
-  if (exifToolFallbackBusy) {
+  while (exifToolFallbackBusy) {
     await new Promise<void>((resolve) => exifToolFallbackQueue.push(resolve));
   }
   exifToolFallbackBusy = true;
@@ -194,7 +198,13 @@ async function processMessage(data: IThumbnailMessage) {
         fileId,
         thumbnailPath: ok ? thumbnailPath : filePath,
         ok,
-        ...(ok ? undefined : { error: 'Could not extract thumbnail' }),
+        ...(ok
+          ? undefined
+          : {
+              error: isRawExtension(path.extname(filePath))
+                ? RAW_NO_EMBEDDED_PREVIEW_ERROR
+                : 'Could not extract thumbnail',
+            }),
       };
       ctx.postMessage(response);
       curParallelThumbnails--;
