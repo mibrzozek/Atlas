@@ -18,13 +18,49 @@ const WorkspaceTabs = observer(() => {
   const { uiStore } = useStore();
   const active = uiStore.activeWorkspace;
   const strip = useRef<HTMLDivElement>(null);
+  // Chrome-style tab width lock: while closing tabs with the mouse inside the strip, keep tab widths
+  // fixed so the next tab's × button slides directly under the pointer for rapid spam-closing.
+  const [lockedTabWidth, setLockedTabWidth] = useState<number | undefined>(undefined);
+  const prevTabCount = useRef(uiStore.workspaceTabs.length);
 
-  // The open tab in sight, also when the tabs are at their narrowest and do not all fit
+  // Unlock if tabs were added or all closed
   useEffect(() => {
+    const count = uiStore.workspaceTabs.length;
+    if (count === 0 || count > prevTabCount.current) {
+      setLockedTabWidth(undefined);
+    }
+    prevTabCount.current = count;
+  }, [uiStore.workspaceTabs.length]);
+
+  // The open tab in sight, also when the tabs are at their narrowest and do not all fit.
+  // Skipped while closing tabs so the strip does not jump away from the pointer.
+  useEffect(() => {
+    if (lockedTabWidth !== undefined) {
+      return;
+    }
     strip.current
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [active, uiStore.workspaceTabs.length]);
+  }, [active, uiStore.workspaceTabs.length, lockedTabWidth]);
+
+  const handleCloseTab = (workspace: ClientWorkspace, tabEl: HTMLElement | null) => {
+    const tabs = uiStore.workspaceTabs;
+    const index = tabs.indexOf(workspace);
+    const isLastTab = index === tabs.length - 1;
+    const isOverflowing =
+      strip.current !== null && strip.current.scrollWidth > strip.current.clientWidth + 1;
+
+    // Chrome behavior: lock width when another tab will slide into this slot (non-last tab or scrolled strip).
+    // Closing the rightmost tab when not overflowing unlocks immediately so remaining tabs can expand.
+    if (!isLastTab || isOverflowing) {
+      if (lockedTabWidth === undefined && tabEl !== null) {
+        setLockedTabWidth(tabEl.getBoundingClientRect().width);
+      }
+    } else if (lockedTabWidth !== undefined) {
+      setLockedTabWidth(undefined);
+    }
+    uiStore.closeWorkspaceTab(workspace);
+  };
 
   return (
     <div className="workspace-tabs" role="tablist" aria-label="Library and workspaces">
@@ -40,13 +76,24 @@ const WorkspaceTabs = observer(() => {
       </button>
       <div
         ref={strip}
-        className="workspace-tab-strip"
+        className={`workspace-tab-strip${lockedTabWidth !== undefined ? ' is-width-locked' : ''}`}
+        style={
+          lockedTabWidth !== undefined
+            ? ({ '--locked-tab-width': `${lockedTabWidth}px` } as React.CSSProperties)
+            : undefined
+        }
         role="none"
+        onMouseLeave={() => setLockedTabWidth(undefined)}
         // The wheel scrolls through tabs that do not fit
         onWheel={(event) => (event.currentTarget.scrollLeft += event.deltaY + event.deltaX)}
       >
         {uiStore.workspaceTabs.map((workspace) => (
-          <WorkspaceTab key={workspace.id} workspace={workspace} isActive={workspace === active} />
+          <WorkspaceTab
+            key={workspace.id}
+            workspace={workspace}
+            isActive={workspace === active}
+            onClose={handleCloseTab}
+          />
         ))}
       </div>
       <button
@@ -174,17 +221,20 @@ const LargeWorkspaceAlert = observer(() => {
 interface WorkspaceTabProps {
   workspace: ClientWorkspace;
   isActive: boolean;
+  onClose: (workspace: ClientWorkspace, tabEl: HTMLElement | null) => void;
 }
 
-const WorkspaceTab = observer(({ workspace, isActive }: WorkspaceTabProps) => {
+const WorkspaceTab = observer(({ workspace, isActive, onClose }: WorkspaceTabProps) => {
   const { uiStore, workspaceStore } = useStore();
   const [isRenaming, setIsRenaming] = useState(false);
+  const tabRef = useRef<HTMLDivElement>(null);
   const { mark, props: dnd } = useWorkspaceDrop(workspace, 'horizontal', !isRenaming);
   const isPreparing = workspaceStore.imagesOf(workspace)?.isPreparing === true;
   const showMenu = useWorkspaceMenu(workspace, () => setIsRenaming(true));
 
   return (
     <div
+      ref={tabRef}
       role="tab"
       className="workspace-tab"
       aria-selected={isActive}
@@ -194,7 +244,7 @@ const WorkspaceTab = observer(({ workspace, isActive }: WorkspaceTabProps) => {
       onDoubleClick={() => setIsRenaming(true)}
       // A click of the wheel closes it, as in a browser (pressing it would start scrolling)
       onMouseDown={(event) => event.button === 1 && event.preventDefault()}
-      onAuxClick={(event) => event.button === 1 && uiStore.closeWorkspaceTab(workspace)}
+      onAuxClick={(event) => event.button === 1 && onClose(workspace, tabRef.current)}
       onContextMenu={showMenu}
       onKeyDown={(event) => {
         if (event.key === 'F2') {
@@ -227,7 +277,7 @@ const WorkspaceTab = observer(({ workspace, isActive }: WorkspaceTabProps) => {
         tabIndex={-1}
         onClick={(event) => {
           event.stopPropagation();
-          uiStore.closeWorkspaceTab(workspace);
+          onClose(workspace, tabRef.current);
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >

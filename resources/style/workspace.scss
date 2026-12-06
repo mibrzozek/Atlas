@@ -567,30 +567,30 @@ input.workspace-layer-rename {
   }
 
   > .workspace-tab {
-    // A width of its own, not of its content: measuring the tab's width (below) makes its content count as 0
-    flex: 0 1 auto;
-    width: 10rem;
-    min-width: 2.75rem;
-    max-width: none;
+    // A width of its own, not of its content: measuring the tab's width (below) makes its content count as 0.
+    // Minimum width keeps workspace names readable and the × button always clickable; beyond that the strip scrolls.
+    flex: 0 1 10.5rem;
+    width: 10.5rem;
+    min-width: 6.5rem;
+    max-width: 12rem;
     // For the rules below that look at how wide the tab is
     container-type: inline-size;
+    transition: width 140ms ease, flex-basis 140ms ease;
+  }
+
+  // Chrome-style locked width while closing tabs: prevents reflow so the next tab's × lands directly under the cursor
+  &.is-width-locked > .workspace-tab {
+    flex: 0 0 var(--locked-tab-width);
+    width: var(--locked-tab-width);
+    min-width: var(--locked-tab-width);
+    max-width: var(--locked-tab-width);
+    transition: none;
   }
 }
 
-// Narrow tabs: only the open one keeps its close button, and gives up its icon for it
-@container (max-width: 4.75rem) {
-  .workspace-tab:not([aria-selected='true']) .workspace-tab-close {
-    display: none;
-  }
-
-  .workspace-tab[aria-selected='true'] > .custom-icon {
-    display: none;
-  }
-}
-
-// The narrowest: the icon alone, as a browser shows only the site's icon (the name is in the tooltip)
-@container (max-width: 3.5rem) {
-  .workspace-tab > span.workspace-tab-name {
+// When tabs get compact, hide the generic workspace icon first so more of the actual name stays visible
+@container (max-width: 7.75rem) {
+  .workspace-tab > .custom-icon {
     display: none;
   }
 }
