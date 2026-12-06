@@ -74,6 +74,14 @@ const WorkspaceTabs = observer(() => {
         {IconSet.MEDIA}
         <span className="workspace-tab-name">Library</span>
       </button>
+      <button
+        className="workspace-tab-add btn-icon"
+        onClick={uiStore.openNewWorkspace}
+        aria-label="New workspace"
+        data-tooltip="New workspace with the images the Library shows"
+      >
+        {IconSet.PLUS}
+      </button>
       <div
         ref={strip}
         className={`workspace-tab-strip${lockedTabWidth !== undefined ? ' is-width-locked' : ''}`}
@@ -96,14 +104,6 @@ const WorkspaceTabs = observer(() => {
           />
         ))}
       </div>
-      <button
-        className="workspace-tab-add btn-icon"
-        onClick={uiStore.openNewWorkspace}
-        aria-label="New workspace"
-        data-tooltip="New workspace with the images the Library shows"
-      >
-        {IconSet.PLUS}
-      </button>
       <DeleteWorkspaceAlert />
       <LargeWorkspaceAlert />
     </div>
