@@ -528,10 +528,21 @@ Probe pitfalls that cost time:
   picker (`OriginPicker.tsx`) chooses which origin Sources are drawn (`shownOrigins` holds location ids),
   with only the galleries they lead to. There is no search field. **Inspect** (top right) makes a click on a
   roll or a gallery show it alone with what it is linked to, named in the "Inspecting:" bar under the header
-  (its × or Esc shows everything again). Inside, clicks trace as usual, so each link of the inspected folder
-  can be traced on its own. The drawer shows each export from its thumbnail (`LineageStore.frameSrc`, made
+  (its × or Esc shows everything again and turns Inspect off). Inside, clicks trace as usual, so each link of
+  the inspected folder can be traced on its own. Esc goes: preview, trace, inspecting, Lineage.
+  The drawer's strip (`Filmstrip.tsx`) shows each export from its thumbnail (`LineageStore.frameSrc`, made
   in the background when missing), never the file itself: decoding 6000 px exports blocked the page for up
-  to 160 ms per click when switching rolls; with thumbnails no task blocks it. The Sources panel's "Inspect in Lineage View" calls
+  to 160 ms per click when switching rolls; with thumbnails no task blocks it. Its arrows sit in gutters
+  that are always kept, so the frames never move when one shows; hovering glides, a click goes a page, the
+  wheel moves it sideways. A frame opens `FramePreview.tsx` over the graph (which keeps its scroll): the
+  export beside its original, thumbnail first, then the file itself when the browser shows it directly
+  (`ImageLoader.isShownDirectly`); ← → step, "Show in roll" leaves for the library.
+  Open roll / Open gallery (and double-clicks, and the inspector's buttons) go through
+  `LineageStore.openFolderInLibrary(folder)`, which also asks `uiStore.revealInSources`: the outliner
+  unfolds the Sources panel and the tree expands to the folder and focuses it. A collapsed panel has no tree
+  yet, so the tree takes the last request when it mounts (`LocationTreeItemRevealer.revealRequested`, once
+  per request). `revealTreeItem` reveals the first id; the Sources revealer used to pass the Source first,
+  so "Reveal in Sources Panel" landed on the Source instead of the folder. The Sources panel's "Inspect in Lineage View" calls
   `LineageStore.inspectFolder`: an origin Source shows only its rolls, a roll or gallery folder (or one
   inside it, `lineageNodeAt`) is inspected. `openLineage()` without a focus clears the last one, or it was
   applied again on every opening. The wrench opens a movable dialog at the gallery's corner like Tags and

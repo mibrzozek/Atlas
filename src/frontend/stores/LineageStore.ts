@@ -17,6 +17,7 @@ import {
   toggleOrigin,
   XmpLineageMeta,
 } from 'common/lineage';
+import { encodeFilePath } from 'common/fs';
 import { LineageCacheRow, LineageDatabase } from '../../backend/lineage-db';
 import { AppToaster } from '../components/Toaster';
 import { ClientLocation } from '../entities/Location';
@@ -444,13 +445,30 @@ class LineageStore {
     }
   }
 
-  @action.bound openFolderInLibrary(folderPath: string, highlightFileId?: string): void {
+  /** A frame shown large: the file itself when the browser can show it, else its thumbnail */
+  async previewSrc(fileId: string): Promise<string | undefined> {
+    const { workspaceStore, imageLoader } = this.rootStore;
+    const source = (await workspaceStore.fetchImageSources([fileId])).get(fileId);
+    if (source === undefined) {
+      return undefined;
+    }
+    return imageLoader.isShownDirectly(source.file.extension)
+      ? encodeFilePath(source.file.absolutePath)
+      : this.frameSrc(fileId);
+  }
+
+  /** A folder shown in the library, and opened and selected in the Sources panel */
+  @action.bound openFolderInLibrary(
+    folder: Pick<LineageFolderNode, 'locationId' | 'folderPath'>,
+    highlightFileId?: string,
+  ): void {
     const { uiStore, fileStore } = this.rootStore;
     uiStore.closeLineage();
     uiStore.openLibrary();
     uiStore.replaceSearchCriterias([
-      new ClientStringSearchCriteria('absolutePath', folderPath, 'startsWith'),
+      new ClientStringSearchCriteria('absolutePath', folder.folderPath, 'startsWith'),
     ]);
+    uiStore.revealInSources(folder.locationId, folder.folderPath);
     if (highlightFileId !== undefined) {
       setTimeout(() => {
         const idx = fileStore.getIndex(highlightFileId);

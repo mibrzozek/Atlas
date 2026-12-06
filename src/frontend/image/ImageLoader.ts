@@ -95,6 +95,11 @@ class ImageLoader {
       : file.absolutePath;
   }
 
+  /** Whether the browser shows the file itself, without converting it first */
+  isShownDirectly(extension: IMG_EXTENSIONS_TYPE): boolean {
+    return FormatHandlers[extension] === 'web';
+  }
+
   needsThumbnail(file: Pick<FileDTO, 'extension' | 'width' | 'height'>) {
     // Not using thumbnails for gifs, since they're mostly used for animations, which doesn't get preserved in thumbnails
     if (file.extension === 'gif') {

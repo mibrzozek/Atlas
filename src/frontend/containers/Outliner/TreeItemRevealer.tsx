@@ -11,7 +11,7 @@ export default abstract class TreeItemRevealer {
 
   /**
    * Expands all (sub)locations to the sublocation that contains the specified file, then focuses that (sub)location <li /> element.
-   * @param dataIds List of items in hierarchy to the item to reveal. Item to reveal should be the last item.
+   * @param dataIds The item to reveal first, then the items above it up to the root.
    */
   protected revealTreeItem(dataIds: string[]) {
     if (!this.setExpansion) {

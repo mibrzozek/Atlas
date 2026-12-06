@@ -10,6 +10,8 @@ import {
 } from 'common/lineage';
 import { IconSet } from 'widgets';
 import { useStore } from '../../contexts/StoreContext';
+import Filmstrip from './Filmstrip';
+import FramePreview from './FramePreview';
 import LineageSettings from './LineageSettings';
 import OriginPicker from './OriginPicker';
 
@@ -45,6 +47,8 @@ const LineageView = observer(() => {
   // Inspecting: a click on a roll or a gallery shows it alone with what it is linked to
   const [isInspecting, setIsInspecting] = useState(false);
   const [inspected, setInspected] = useState<InspectedNode>(undefined);
+  // The frame of the strip shown large over the graph, by its place in the strip
+  const [previewed, setPreviewed] = useState<number>();
   const [hovered, setHoveredNow] = useState<SelectionState>(undefined);
   const letGo = useRef<number>();
   const setHovered = (next: SelectionState) => {
@@ -104,9 +108,12 @@ const LineageView = observer(() => {
       if (e.key !== 'Escape' || uiStore.isLineageSettingsOpen) {
         return;
       }
-      if (selection !== undefined) {
+      if (previewed !== undefined) {
+        setPreviewed(undefined);
+      } else if (selection !== undefined) {
         setSelection(undefined);
-      } else if (inspected !== undefined) {
+      } else if (isInspecting) {
+        setIsInspecting(false);
         setInspected(undefined);
       } else {
         uiStore.closeLineage();
@@ -114,7 +121,7 @@ const LineageView = observer(() => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selection, inspected, uiStore]);
+  }, [previewed, selection, isInspecting, uiStore]);
 
   // What is inspected with what it is linked to; otherwise the chosen origins with the galleries they lead
   // to, narrowed by the scope
@@ -325,6 +332,7 @@ const LineageView = observer(() => {
   };
 
   const stopInspecting = () => {
+    setIsInspecting(false);
     setInspected(undefined);
     setSelection(undefined);
   };
@@ -413,8 +421,9 @@ const LineageView = observer(() => {
             className="lineage-btn"
             aria-pressed={isInspecting}
             onClick={() => {
-              setIsInspecting(!isInspecting);
+              const isTurningOn = !isInspecting;
               stopInspecting();
+              setIsInspecting(isTurningOn);
             }}
             data-tooltip="Click a roll or a gallery to show it alone, with what it is linked to"
           >
@@ -493,246 +502,261 @@ const LineageView = observer(() => {
       </div>
 
       {/* Main Scrollable SVG Routing Stage */}
-      <div
-        ref={stageRef}
-        className="lineage-stage"
-        onClick={(e) => {
-          if (e.target === e.currentTarget || (e.target as Element).tagName === 'svg') {
-            setSelection(undefined);
-          }
-        }}
-      >
-        {visible.sources.length === 0 && visible.galleries.length === 0 && !isScanning ? (
-          graph.sources.length === 0 && graph.galleries.length === 0 ? (
-            <div className="lineage-empty">
-              <div className="lineage-empty-title">No origins or galleries yet</div>
-              <p className="lineage-empty-sub">
-                Under the wrench, mark the Source with your scans and shoots as an origin, and the
-                one you export into as a gallery.
-              </p>
-            </div>
-          ) : graph.sources.every((s) => !isOriginShown(shownOrigins, s.locationId)) ? (
-            <div className="lineage-empty">
-              <div className="lineage-empty-title">No origins chosen</div>
-              <p className="lineage-empty-sub">
-                Pick the rolls and shoots to trace in the menu beside Lineage.
-              </p>
-              <div className="lineage-empty-actions">
-                <button
-                  type="button"
-                  className="lineage-btn btn-outlined"
-                  onClick={() => lineageStore.showOrigins('all')}
-                >
-                  Show all origins
-                </button>
+      <div className="lineage-stage-area">
+        <div
+          ref={stageRef}
+          className="lineage-stage"
+          onClick={(e) => {
+            if (e.target === e.currentTarget || (e.target as Element).tagName === 'svg') {
+              setSelection(undefined);
+            }
+          }}
+        >
+          {visible.sources.length === 0 && visible.galleries.length === 0 && !isScanning ? (
+            graph.sources.length === 0 && graph.galleries.length === 0 ? (
+              <div className="lineage-empty">
+                <div className="lineage-empty-title">No origins or galleries yet</div>
+                <p className="lineage-empty-sub">
+                  Under the wrench, mark the Source with your scans and shoots as an origin, and the
+                  one you export into as a gallery.
+                </p>
               </div>
-            </div>
+            ) : graph.sources.every((s) => !isOriginShown(shownOrigins, s.locationId)) ? (
+              <div className="lineage-empty">
+                <div className="lineage-empty-title">No origins chosen</div>
+                <p className="lineage-empty-sub">
+                  Pick the rolls and shoots to trace in the menu beside Lineage.
+                </p>
+                <div className="lineage-empty-actions">
+                  <button
+                    type="button"
+                    className="lineage-btn btn-outlined"
+                    onClick={() => lineageStore.showOrigins('all')}
+                  >
+                    Show all origins
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="lineage-empty">
+                <div className="lineage-empty-title">Nothing is linked yet</div>
+                <p className="lineage-empty-sub">
+                  Show all folders, or read the galleries again under the wrench.
+                </p>
+                <div className="lineage-empty-actions">
+                  <button
+                    type="button"
+                    className="lineage-btn btn-outlined"
+                    onClick={() => {
+                      setScopeFilter('all');
+                      lineageStore.showOrigins('all');
+                    }}
+                  >
+                    Show all folders
+                  </button>
+                </div>
+              </div>
+            )
           ) : (
-            <div className="lineage-empty">
-              <div className="lineage-empty-title">Nothing is linked yet</div>
-              <p className="lineage-empty-sub">
-                Show all folders, or read the galleries again under the wrench.
-              </p>
-              <div className="lineage-empty-actions">
-                <button
-                  type="button"
-                  className="lineage-btn btn-outlined"
-                  onClick={() => {
-                    setScopeFilter('all');
-                    lineageStore.showOrigins('all');
-                  }}
-                >
-                  Show all folders
-                </button>
-              </div>
-            </div>
-          )
-        ) : (
-          <svg
-            className="lineage-svg"
-            width={layout.width}
-            height={layout.height}
-            viewBox={`0 0 ${layout.width} ${layout.height}`}
-          >
-            <g className="lineage-edges">
-              {sortedEdges.map((edge) => {
-                const syTop = layout.sourceY.get(edge.sourceFolderId);
-                const gyTop = layout.galleryY.get(edge.galleryFolderId);
-                if (syTop === undefined || gyTop === undefined) {
-                  return null;
-                }
-                const x1 = layout.sourceJackX + 4;
-                const y1 = syTop + ROW_HEIGHT / 2;
-                const x2 = layout.galleryJackX - 4;
-                const y2 = gyTop + ROW_HEIGHT / 2;
-                const dx = Math.max(80, (x2 - x1) * 0.46);
-                const pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+            <svg
+              className="lineage-svg"
+              width={layout.width}
+              height={layout.height}
+              viewBox={`0 0 ${layout.width} ${layout.height}`}
+            >
+              <g className="lineage-edges">
+                {sortedEdges.map((edge) => {
+                  const syTop = layout.sourceY.get(edge.sourceFolderId);
+                  const gyTop = layout.galleryY.get(edge.galleryFolderId);
+                  if (syTop === undefined || gyTop === undefined) {
+                    return null;
+                  }
+                  const x1 = layout.sourceJackX + 4;
+                  const y1 = syTop + ROW_HEIGHT / 2;
+                  const x2 = layout.galleryJackX - 4;
+                  const y2 = gyTop + ROW_HEIGHT / 2;
+                  const dx = Math.max(80, (x2 - x1) * 0.46);
+                  const pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 
-                const isFocused = highlight !== undefined && highlight.activeEdges.has(edge.id);
-                const isDimmed = highlight !== undefined && !isFocused;
-                const width = Math.min(3, 1 + Math.log2(edge.count + 1) * 0.5);
-                // The count stands at the far end of what is traced: beside the roll when a gallery is
-                const isFromGallery = active?.type === 'gallery';
+                  const isFocused = highlight !== undefined && highlight.activeEdges.has(edge.id);
+                  const isDimmed = highlight !== undefined && !isFocused;
+                  const width = Math.min(3, 1 + Math.log2(edge.count + 1) * 0.5);
+                  // The count stands at the far end of what is traced: beside the roll when a gallery is
+                  const isFromGallery = active?.type === 'gallery';
 
-                return (
-                  <g
-                    key={edge.id}
-                    className={`lineage-edge ${isFocused ? 'is-focused' : ''} ${
-                      isDimmed ? 'is-dimmed' : ''
-                    }`}
-                    onMouseEnter={() => setHovered({ type: 'edge', id: edge.id })}
-                    onMouseLeave={() => setHovered(undefined)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSelection({ type: 'edge', id: edge.id });
-                    }}
-                  >
-                    <path className="lineage-edge-hit" d={pathD} />
-                    <path
-                      className="lineage-edge-line"
-                      d={pathD}
-                      style={{ '--width': `${width}px` } as React.CSSProperties}
-                    />
-                    <text
-                      className="lineage-edge-count"
-                      x={isFromGallery ? x1 + 10 : x2 - 10}
-                      y={(isFromGallery ? y1 : y2) - 8}
-                      textAnchor={isFromGallery ? 'start' : 'end'}
+                  return (
+                    <g
+                      key={edge.id}
+                      className={`lineage-edge ${isFocused ? 'is-focused' : ''} ${
+                        isDimmed ? 'is-dimmed' : ''
+                      }`}
+                      onMouseEnter={() => setHovered({ type: 'edge', id: edge.id })}
+                      onMouseLeave={() => setHovered(undefined)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSelection({ type: 'edge', id: edge.id });
+                      }}
                     >
-                      {edge.count}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
+                      <path className="lineage-edge-hit" d={pathD} />
+                      <path
+                        className="lineage-edge-line"
+                        d={pathD}
+                        style={{ '--width': `${width}px` } as React.CSSProperties}
+                      />
+                      <text
+                        className="lineage-edge-count"
+                        x={isFromGallery ? x1 + 10 : x2 - 10}
+                        y={(isFromGallery ? y1 : y2) - 8}
+                        textAnchor={isFromGallery ? 'start' : 'end'}
+                      >
+                        {edge.count}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
 
-            <g className="lineage-sources">
-              {visible.sources.map((node) => {
-                const y = layout.sourceY.get(node.id);
-                if (y === undefined) {
-                  return null;
-                }
-                const isSelected = selection?.type === 'source' && selection.id === node.id;
-                const isFocused = highlight !== undefined && highlight.activeSources.has(node.id);
-                const isDimmed = highlight !== undefined && !isFocused;
-                const maxChars = Math.max(14, Math.floor((layout.colWidth - 82) / 7.2));
+              <g className="lineage-sources">
+                {visible.sources.map((node) => {
+                  const y = layout.sourceY.get(node.id);
+                  if (y === undefined) {
+                    return null;
+                  }
+                  const isSelected = selection?.type === 'source' && selection.id === node.id;
+                  const isFocused = highlight !== undefined && highlight.activeSources.has(node.id);
+                  const isDimmed = highlight !== undefined && !isFocused;
+                  const maxChars = Math.max(14, Math.floor((layout.colWidth - 82) / 7.2));
 
-                return (
-                  <g
-                    key={node.id}
-                    className={`lineage-node ${isSelected ? 'is-selected' : ''} ${
-                      isFocused ? 'is-focused' : ''
-                    } ${isDimmed ? 'is-dimmed' : ''}`}
-                    transform={`translate(${layout.sourceX}, ${y})`}
-                    onMouseEnter={() => setHovered({ type: 'source', id: node.id })}
-                    onMouseLeave={() => setHovered(undefined)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      pick({ type: 'source', id: node.id });
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      lineageStore.openFolderInLibrary(node.folderPath);
-                    }}
-                  >
-                    <title>
-                      {`${node.name} (${mediumName(lineageStore.mediumOf(node))}): ${
-                        node.linkedFiles
-                      } of ${node.totalFiles} exported. Double-click to open it in the library`}
-                    </title>
-                    <NodeSurface width={layout.colWidth} />
-                    <text
-                      className="lineage-node-label"
-                      x={12}
-                      y={ROW_HEIGHT / 2}
-                      dominantBaseline="central"
+                  return (
+                    <g
+                      key={node.id}
+                      className={`lineage-node ${isSelected ? 'is-selected' : ''} ${
+                        isFocused ? 'is-focused' : ''
+                      } ${isDimmed ? 'is-dimmed' : ''}`}
+                      transform={`translate(${layout.sourceX}, ${y})`}
+                      onMouseEnter={() => setHovered({ type: 'source', id: node.id })}
+                      onMouseLeave={() => setHovered(undefined)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        pick({ type: 'source', id: node.id });
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        lineageStore.openFolderInLibrary(node);
+                      }}
                     >
-                      {truncateLabel(node.name, maxChars)}
-                    </text>
+                      <title>
+                        {`${node.name} (${mediumName(lineageStore.mediumOf(node))}): ${
+                          node.linkedFiles
+                        } of ${node.totalFiles} exported. Double-click to open it in the library`}
+                      </title>
+                      <NodeSurface width={layout.colWidth} />
+                      <text
+                        className="lineage-node-label"
+                        x={12}
+                        y={ROW_HEIGHT / 2}
+                        dominantBaseline="central"
+                      >
+                        {truncateLabel(node.name, maxChars)}
+                      </text>
 
-                    <text
-                      className="lineage-node-count"
-                      x={layout.colWidth - 14}
-                      y={ROW_HEIGHT / 2}
-                      textAnchor="end"
-                      dominantBaseline="central"
+                      <text
+                        className="lineage-node-count"
+                        x={layout.colWidth - 14}
+                        y={ROW_HEIGHT / 2}
+                        textAnchor="end"
+                        dominantBaseline="central"
+                      >
+                        {node.linkedFiles}/{node.totalFiles}
+                      </text>
+
+                      <circle
+                        className={`lineage-jack ${node.linkedFiles > 0 ? '' : 'is-unlinked'}`}
+                        cx={layout.colWidth}
+                        cy={ROW_HEIGHT / 2}
+                        r={3}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+
+              <g className="lineage-galleries">
+                {visible.galleries.map((node) => {
+                  const y = layout.galleryY.get(node.id);
+                  if (y === undefined) {
+                    return null;
+                  }
+                  const isSelected = selection?.type === 'gallery' && selection.id === node.id;
+                  const isFocused =
+                    highlight !== undefined && highlight.activeGalleries.has(node.id);
+                  const isDimmed = highlight !== undefined && !isFocused;
+                  const maxChars = Math.max(14, Math.floor((layout.colWidth - 82) / 7.2));
+
+                  return (
+                    <g
+                      key={node.id}
+                      className={`lineage-node ${isSelected ? 'is-selected' : ''} ${
+                        isFocused ? 'is-focused' : ''
+                      } ${isDimmed ? 'is-dimmed' : ''}`}
+                      transform={`translate(${layout.galleryX}, ${y})`}
+                      onMouseEnter={() => setHovered({ type: 'gallery', id: node.id })}
+                      onMouseLeave={() => setHovered(undefined)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        pick({ type: 'gallery', id: node.id });
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        lineageStore.openFolderInLibrary(node);
+                      }}
                     >
-                      {node.linkedFiles}/{node.totalFiles}
-                    </text>
-
-                    <circle
-                      className={`lineage-jack ${node.linkedFiles > 0 ? '' : 'is-unlinked'}`}
-                      cx={layout.colWidth}
-                      cy={ROW_HEIGHT / 2}
-                      r={3}
-                    />
-                  </g>
-                );
-              })}
-            </g>
-
-            <g className="lineage-galleries">
-              {visible.galleries.map((node) => {
-                const y = layout.galleryY.get(node.id);
-                if (y === undefined) {
-                  return null;
-                }
-                const isSelected = selection?.type === 'gallery' && selection.id === node.id;
-                const isFocused = highlight !== undefined && highlight.activeGalleries.has(node.id);
-                const isDimmed = highlight !== undefined && !isFocused;
-                const maxChars = Math.max(14, Math.floor((layout.colWidth - 82) / 7.2));
-
-                return (
-                  <g
-                    key={node.id}
-                    className={`lineage-node ${isSelected ? 'is-selected' : ''} ${
-                      isFocused ? 'is-focused' : ''
-                    } ${isDimmed ? 'is-dimmed' : ''}`}
-                    transform={`translate(${layout.galleryX}, ${y})`}
-                    onMouseEnter={() => setHovered({ type: 'gallery', id: node.id })}
-                    onMouseLeave={() => setHovered(undefined)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      pick({ type: 'gallery', id: node.id });
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      lineageStore.openFolderInLibrary(node.folderPath);
-                    }}
-                  >
-                    <title>
-                      {`${node.name}: ${node.linkedFiles} of ${node.totalFiles} traced. Double-click to open it in the library`}
-                    </title>
-                    <NodeSurface width={layout.colWidth} />
-                    <circle
-                      className={`lineage-jack ${node.linkedFiles > 0 ? '' : 'is-unlinked'}`}
-                      cx={0}
-                      cy={ROW_HEIGHT / 2}
-                      r={3}
-                    />
-                    <text
-                      className="lineage-node-label"
-                      x={14}
-                      y={ROW_HEIGHT / 2}
-                      dominantBaseline="central"
-                    >
-                      {truncateLabel(node.name, maxChars)}
-                    </text>
-                    <text
-                      className="lineage-node-count"
-                      x={layout.colWidth - 12}
-                      y={ROW_HEIGHT / 2}
-                      textAnchor="end"
-                      dominantBaseline="central"
-                    >
-                      {node.linkedFiles}/{node.totalFiles}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-          </svg>
-        )}
+                      <title>
+                        {`${node.name}: ${node.linkedFiles} of ${node.totalFiles} traced. Double-click to open it in the library`}
+                      </title>
+                      <NodeSurface width={layout.colWidth} />
+                      <circle
+                        className={`lineage-jack ${node.linkedFiles > 0 ? '' : 'is-unlinked'}`}
+                        cx={0}
+                        cy={ROW_HEIGHT / 2}
+                        r={3}
+                      />
+                      <text
+                        className="lineage-node-label"
+                        x={14}
+                        y={ROW_HEIGHT / 2}
+                        dominantBaseline="central"
+                      >
+                        {truncateLabel(node.name, maxChars)}
+                      </text>
+                      <text
+                        className="lineage-node-count"
+                        x={layout.colWidth - 12}
+                        y={ROW_HEIGHT / 2}
+                        textAnchor="end"
+                        dominantBaseline="central"
+                      >
+                        {node.linkedFiles}/{node.totalFiles}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+          )}
+        </div>
+        {drawerData !== undefined &&
+          previewed !== undefined &&
+          previewed < drawerData.matches.length && (
+            <FramePreview
+              matches={drawerData.matches}
+              index={previewed}
+              sourceOf={(match) => sourceMap.get(match.sourceFolderId)}
+              galleryOf={(match) => galleryMap.get(match.galleryFolderId)}
+              onStep={setPreviewed}
+              onClose={() => setPreviewed(undefined)}
+            />
+          )}
       </div>
 
       {drawerData !== undefined && (
@@ -748,11 +772,11 @@ const LineageView = observer(() => {
                   type="button"
                   className="lineage-btn btn-outlined"
                   onClick={() => {
-                    const folderPath = drawerData.sourceNode?.folderPath;
-                    if (folderPath !== undefined) {
-                      lineageStore.openFolderInLibrary(folderPath);
+                    if (drawerData.sourceNode !== undefined) {
+                      lineageStore.openFolderInLibrary(drawerData.sourceNode);
                     }
                   }}
+                  data-tooltip="Show this roll in the library and the Sources panel"
                 >
                   Open roll
                 </button>
@@ -762,11 +786,11 @@ const LineageView = observer(() => {
                   type="button"
                   className="lineage-btn"
                   onClick={() => {
-                    const folderPath = drawerData.galleryNode?.folderPath;
-                    if (folderPath !== undefined) {
-                      lineageStore.openFolderInLibrary(folderPath);
+                    if (drawerData.galleryNode !== undefined) {
+                      lineageStore.openFolderInLibrary(drawerData.galleryNode);
                     }
                   }}
+                  data-tooltip="Show this gallery in the library and the Sources panel"
                 >
                   Open gallery
                 </button>
@@ -786,60 +810,13 @@ const LineageView = observer(() => {
           {drawerData.matches.length === 0 ? (
             <div className="lineage-drawer-empty">None of its photos are traced yet.</div>
           ) : (
-            <div className="lineage-filmstrip">
-              {drawerData.matches.map((match) => {
-                const srcFolder = sourceMap.get(match.sourceFolderId);
-                return (
-                  <button
-                    key={`${match.sourceFile.id}::${match.galleryFile.id}`}
-                    type="button"
-                    className="lineage-frame-tile"
-                    data-tooltip={`Show ${match.sourceFile.name} in ${
-                      srcFolder?.name ?? 'its roll'
-                    }`}
-                    onClick={() => {
-                      if (srcFolder !== undefined) {
-                        lineageStore.openFolderInLibrary(srcFolder.folderPath, match.sourceFile.id);
-                      }
-                    }}
-                  >
-                    <FrameThumb fileId={match.galleryFile.id} name={match.galleryFile.name} />
-                    <div className="lineage-frame-labels">
-                      <span className="lineage-frame-export">{match.galleryFile.name}</span>
-                      <span className="lineage-frame-source">from {match.sourceFile.name}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <Filmstrip matches={drawerData.matches} current={previewed} onOpen={setPreviewed} />
           )}
         </section>
       )}
     </div>
   );
 });
-
-/** An export in the drawer, shown from its thumbnail once that is ready */
-const FrameThumb = ({ fileId, name }: { fileId: string; name: string }) => {
-  const { lineageStore } = useStore();
-  const [src, setSrc] = useState<string>();
-  useEffect(() => {
-    let isCurrent = true;
-    void lineageStore.frameSrc(fileId).then((found) => {
-      if (isCurrent) {
-        setSrc(found);
-      }
-    });
-    return () => {
-      isCurrent = false;
-    };
-  }, [fileId, lineageStore]);
-  return (
-    <div className="lineage-frame-thumb">
-      {src !== undefined && <img src={src} alt={name} decoding="async" />}
-    </div>
-  );
-};
 
 /** A folder's row: its surface, and a hit area over half of the gap to each neighbour */
 const NodeSurface = ({ width }: { width: number }) => (

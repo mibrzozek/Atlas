@@ -36,6 +36,15 @@ const Outliner = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapseRequest]);
 
+  // A folder opened in the Sources panel from elsewhere (Lineage) unfolds that panel first
+  const sourcesRevealRequest = uiStore.sourcesRevealRequest;
+  useEffect(() => {
+    if (sourcesRevealRequest !== undefined && !expansion[0]) {
+      setExpansion([true, ...expansion.slice(1)]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourcesRevealRequest]);
+
   return (
     <nav id="outliner" aria-expanded={uiStore.isOutlinerOpen}>
       <div id="outliner-content">

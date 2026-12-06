@@ -265,6 +265,8 @@ class UiStore {
   @observable isSlideMode: boolean = false;
   @observable isLineageOpen: boolean = false;
   @observable isLineageSettingsOpen: boolean = false;
+  /** The last folder asked to be opened and selected in the Sources panel; the outliner and the panel take it from here */
+  @observable.ref sourcesRevealRequest: { locationId: ID; path: string } | undefined = undefined;
   /** What Lineage opens on: traced, or with `inspect` shown alone with what it is linked to */
   @observable lineageFocus:
     | { type: 'source' | 'gallery'; id: string; inspect?: boolean }
@@ -465,6 +467,12 @@ class UiStore {
 
   @action.bound openOutliner(): void {
     this.setIsOutlinerOpen(true);
+  }
+
+  /** Opens the Sources panel down to a folder and selects it */
+  @action.bound revealInSources(locationId: ID, path: string): void {
+    this.setIsOutlinerOpen(true);
+    this.sourcesRevealRequest = { locationId, path };
   }
 
   @action.bound toggleOutliner(): void {

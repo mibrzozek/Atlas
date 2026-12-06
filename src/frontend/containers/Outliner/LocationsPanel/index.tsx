@@ -1,5 +1,5 @@
 import { shell } from 'electron';
-import { action, runInAction } from 'mobx';
+import { action, reaction, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import SysPath from 'path';
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -47,6 +47,16 @@ export class LocationTreeItemRevealer extends TreeItemRevealer {
     this.revealSubLocation = action(this.revealSubLocation.bind(this));
   }
 
+  private lastRequest?: object;
+
+  /** A folder asked for from elsewhere, revealed once: also when the tree only shows up after the asking */
+  revealRequested(request: { locationId: string; path: string }) {
+    if (request !== this.lastRequest) {
+      this.lastRequest = request;
+      this.revealSubLocation(request.locationId, request.path);
+    }
+  }
+
   revealSubLocation(locationId: string, absolutePath: string) {
     // For every sublocation on its path to the relativePath, expand it, and then scrollTo + focus the item
     const location = this.locationStore?.locationList.find((l) => l.id === locationId);
@@ -57,8 +67,10 @@ export class LocationTreeItemRevealer extends TreeItemRevealer {
     const getSubLocationsToFile = (
       loc: ClientSubLocation | ClientLocation,
     ): ClientSubLocation[] => {
-      const match = loc.subLocations.find((child) =>
-        absolutePath.startsWith(`${child.path}${SysPath.sep}`),
+      // A folder is found itself, a file by the folder it is in
+      const match = loc.subLocations.find(
+        (child) =>
+          absolutePath === child.path || absolutePath.startsWith(`${child.path}${SysPath.sep}`),
       );
       if (loc instanceof ClientLocation) {
         return match ? getSubLocationsToFile(match) : [];
@@ -68,8 +80,8 @@ export class LocationTreeItemRevealer extends TreeItemRevealer {
 
     const subLocationsToExpand = getSubLocationsToFile(location);
 
-    // Location's dataId is its ID, subLocation's dataId's are their paths
-    this.revealTreeItem([location.id, ...subLocationsToExpand.map((l) => l.path)]);
+    // Location's dataId is its ID, subLocation's dataId's are their paths; the deepest is revealed
+    this.revealTreeItem([...subLocationsToExpand.map((l) => l.path).reverse(), location.id]);
   }
 }
 
@@ -491,6 +503,21 @@ const LocationsTree = ({ onDelete, onExclude }: ILocationTreeProps) => {
   useEffect(
     () => LocationTreeItemRevealer.instance.initialize(setExpansion, locationStore),
     [locationStore],
+  );
+
+  // A folder opened from elsewhere (Lineage) is unfolded to and selected
+  useEffect(
+    () =>
+      reaction(
+        () => uiStore.sourcesRevealRequest,
+        (request) => {
+          if (request !== undefined) {
+            LocationTreeItemRevealer.instance.revealRequested(request);
+          }
+        },
+        { fireImmediately: true },
+      ),
+    [uiStore],
   );
 
   return (

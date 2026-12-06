@@ -94,10 +94,7 @@ const LineageInspectorSection = observer(({ fileId }: { fileId: string }) => {
                 type="button"
                 className="inspector-lineage-btn"
                 onClick={() =>
-                  lineageStore.openFolderInLibrary(
-                    sourceFolder.folderPath,
-                    sourceMatch.sourceFile.id,
-                  )
+                  lineageStore.openFolderInLibrary(sourceFolder, sourceMatch.sourceFile.id)
                 }
               >
                 Open roll
@@ -129,9 +126,7 @@ const LineageInspectorSection = observer(({ fileId }: { fileId: string }) => {
                     type="button"
                     className="inspector-lineage-btn"
                     title={m.galleryFile.name}
-                    onClick={() =>
-                      lineageStore.openFolderInLibrary(gal.folderPath, m.galleryFile.id)
-                    }
+                    onClick={() => lineageStore.openFolderInLibrary(gal, m.galleryFile.id)}
                   >
                     {gal.name}
                   </button>
