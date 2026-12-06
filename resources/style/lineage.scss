@@ -1,57 +1,60 @@
-// Option 3: Ive x Ableton Hybrid styling for the Film & Digital Lineage Graph
+// Option 3: Ive x Ableton Hybrid styling — powered by Atlas theme CSS variables
+// Seamlessly adapts to Dark, Light, and Custom themes.
 
 .lineage-view {
+  --lineage-film: var(--accent-color-yellow);
+  --lineage-digital: var(--accent-color-blue);
+
   position: absolute;
   inset: 0;
   z-index: 4;
   display: flex;
   flex-direction: column;
-  background: #131316;
-  color: #e4e4e7;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+  background: var(--background-color);
+  color: var(--text-color);
   overflow: hidden;
 }
 
 .lineage-topbar {
   flex-shrink: 0;
-  height: 48px;
-  padding: 0 18px;
+  height: var(--toolbar-height, 2.5625rem);
+  padding: 0 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  background: #16161a;
-  border-bottom: 1px solid #27272a;
+  gap: 0.75rem;
+  background: var(--background-color-alt);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .lineage-brand {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 0.75rem;
   min-width: 0;
 }
 
 .lineage-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 1.15rem;
   font-weight: 300;
-  letter-spacing: -0.025em;
-  color: #f4f4f5;
+  letter-spacing: -0.02em;
+  color: var(--text-color-strong);
   text-transform: lowercase;
 }
 
 .lineage-telemetry {
   font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
-  color: #71717a;
+  color: var(--text-color-muted);
   white-space: nowrap;
 }
 
 .lineage-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .lineage-search {
@@ -60,82 +63,83 @@
   align-items: center;
 
   input {
-    width: 210px;
-    height: 28px;
-    padding: 0 24px 0 9px;
-    background: #111114;
-    border: 1px solid #27272a;
-    border-radius: 3px;
-    color: #e4e4e7;
-    font-size: 12px;
-    line-height: 26px;
+    width: 13rem;
+    height: 1.75rem;
+    padding: 0 1.5rem 0 0.5rem;
+    background: var(--input-color);
+    border: 1px solid var(--border-color);
+    border-radius: 0.25rem;
+    color: var(--text-color);
+    font-size: 0.75rem;
+    line-height: 1.5rem;
 
     &::placeholder {
-      color: #52525b;
+      color: var(--text-color-muted);
     }
 
     &:focus {
-      border-color: #52525b;
-      box-shadow: none;
+      border-color: var(--accent-color);
+      box-shadow: 0 0 0 1px var(--accent-color);
     }
   }
 }
 
 .lineage-search-clear {
   position: absolute;
-  right: 4px;
-  width: 18px;
-  height: 18px;
+  right: 0.25rem;
+  width: 1.125rem;
+  height: 1.125rem;
   padding: 0;
   border: none;
   background: transparent;
-  color: #71717a;
-  font-size: 14px;
+  color: var(--text-color-muted);
+  font-size: 0.875rem;
   line-height: 1;
   cursor: pointer;
 
   &:hover {
-    color: #e4e4e7;
+    color: var(--text-color-strong);
   }
 }
 
 .lineage-segmented {
   display: inline-flex;
-  background: #111114;
-  border: 1px solid #27272a;
-  border-radius: 3px;
+  background: var(--shade1);
+  border: 1px solid var(--border-color);
+  border-radius: 0.25rem;
   padding: 2px;
   gap: 1px;
 
   button {
-    height: 22px;
-    padding: 0 9px;
+    height: 1.375rem;
+    padding: 0 0.55rem;
     border: none;
-    border-radius: 2px;
+    border-radius: 0.1875rem;
     background: transparent;
-    color: #a1a1aa;
-    font-size: 11.5px;
+    color: var(--text-color-muted);
+    font-size: 0.72rem;
     font-weight: 500;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 0.3rem;
     cursor: pointer;
     transition: background-color 120ms ease, color 120ms ease;
 
     &:hover {
-      color: #f4f4f5;
+      color: var(--text-color-strong);
     }
 
     &.is-active {
-      background: #27272a;
-      color: #f4f4f5;
+      background: var(--background-color-alt);
+      color: var(--text-color-strong);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
     }
   }
 
   &.lineage-segmented-sm button {
-    height: 20px;
-    padding: 0 7px;
-    font-size: 11px;
+    height: 1.25rem;
+    padding: 0 0.45rem;
+    font-size: 0.6875rem;
   }
 }
 
@@ -147,73 +151,70 @@
 }
 
 .lineage-dot-film {
-  background: #f59e0b;
+  background: var(--lineage-film);
 }
 
 .lineage-dot-digital {
-  background: #60a5fa;
+  background: var(--lineage-digital);
 }
 
 .lineage-btn {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid #27272a;
-  border-radius: 3px;
-  background: #1b1b20;
-  color: #d4d4d8;
-  font-size: 11.5px;
+  height: 1.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.25rem;
+  background: var(--background-color);
+  color: var(--text-color);
+  font-size: 0.72rem;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 
   &:hover:not(:disabled) {
-    background: #232329;
-    border-color: #3f3f46;
-    color: #ffffff;
+    background: var(--hover-color);
+    color: var(--text-color-strong);
   }
 
   &:disabled {
-    opacity: 0.55;
+    opacity: 0.5;
     cursor: default;
   }
 
   &.is-active {
-    background: #27272a;
-    border-color: #52525b;
-    color: #ffffff;
+    background: var(--background-color-selected);
+    border-color: var(--accent-color);
+    color: var(--text-color-strong);
   }
 
   &.lineage-btn-accent {
-    border-color: rgba(245, 158, 11, 0.45);
-    color: #fbbf24;
+    border-color: var(--accent-color);
+    color: var(--text-color-strong);
 
     &:hover {
-      background: rgba(245, 158, 11, 0.14);
-      border-color: #f59e0b;
-      color: #fde68a;
+      background: var(--background-color-selected);
     }
   }
 
   &.lineage-btn-close {
-    width: 28px;
+    width: 1.75rem;
     padding: 0;
-    font-size: 16px;
+    font-size: 1rem;
     line-height: 1;
-    color: #a1a1aa;
+    color: var(--text-color-muted);
   }
 }
 
 .lineage-btn-ghost {
   border: none;
   background: transparent;
-  color: #a1a1aa;
-  font-size: 12px;
-  padding: 2px 6px;
+  color: var(--text-color-muted);
+  font-size: 0.75rem;
+  padding: 0.15rem 0.35rem;
   cursor: pointer;
 
   &:hover {
-    color: #ffffff;
+    color: var(--text-color-strong);
   }
 }
 
@@ -225,43 +226,42 @@
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: 410px;
-  max-height: 360px;
+  width: 25rem;
+  max-height: 22rem;
   display: flex;
   flex-direction: column;
-  background: #18181c;
-  border: 1px solid #2e2e36;
-  border-radius: 4px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  background: var(--background-color-alt);
+  border: 1px solid var(--border-color);
+  border-radius: 0.375rem;
+  box-shadow: var(--box-shadow);
   z-index: 20;
-  padding: 12px;
+  padding: 0.75rem;
 }
 
 .lineage-popover-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: 0.25rem;
 
   span {
-    font-size: 14px;
-    font-weight: 300;
-    letter-spacing: -0.01em;
-    color: #f4f4f5;
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: var(--text-color-strong);
     text-transform: lowercase;
   }
 }
 
 .lineage-popover-hint {
-  margin: 0 0 10px;
-  font-size: 11px;
-  color: #71717a;
+  margin: 0 0 0.625rem;
+  font-size: 0.7rem;
+  color: var(--text-color-muted);
 }
 
 .lineage-popover-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0.45rem;
   overflow-y: auto;
   padding-right: 2px;
 }
@@ -270,11 +270,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 8px;
-  background: #131316;
-  border: 1px solid #232329;
-  border-radius: 3px;
+  gap: 0.625rem;
+  padding: 0.375rem 0.5rem;
+  background: var(--background-color);
+  border: 1px solid var(--border-color);
+  border-radius: 0.25rem;
 }
 
 .lineage-role-info {
@@ -284,9 +284,9 @@
 }
 
 .lineage-role-name {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
-  color: #e4e4e7;
+  color: var(--text-color-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -294,8 +294,8 @@
 
 .lineage-role-path {
   font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
-  font-size: 10px;
-  color: #52525b;
+  font-size: 0.625rem;
+  color: var(--text-color-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -304,40 +304,40 @@
 .lineage-progress-track {
   flex-shrink: 0;
   height: 2px;
-  background: #1c1c21;
+  background: var(--shade1);
   overflow: hidden;
 }
 
 .lineage-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #f59e0b, #60a5fa);
+  background: linear-gradient(90deg, var(--lineage-film), var(--lineage-digital));
   transition: width 150ms ease;
 }
 
 .lineage-error {
   flex-shrink: 0;
-  padding: 6px 18px;
-  background: rgba(239, 68, 68, 0.12);
-  border-bottom: 1px solid rgba(239, 68, 68, 0.3);
-  color: #fca5a5;
-  font-size: 12px;
+  padding: 0.375rem 1rem;
+  background: var(--background-color-alt);
+  border-bottom: 1px solid var(--accent-color-red);
+  color: var(--accent-color-red);
+  font-size: 0.75rem;
 }
 
 .lineage-column-headers {
   flex-shrink: 0;
-  height: 36px;
-  padding: 0 28px;
+  height: 2.25rem;
+  padding: 0 1.75rem;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  background: #131316;
-  border-bottom: 1px solid #27272a;
+  background: var(--background-color);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .lineage-col-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .lineage-col-head-center {
@@ -349,24 +349,23 @@
 }
 
 .lineage-col-title {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 300;
   letter-spacing: -0.015em;
-  color: #d4d4d8;
+  color: var(--text-color-strong);
   text-transform: lowercase;
 }
 
 .lineage-col-count {
   font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
-  color: #52525b;
+  color: var(--text-color-muted);
 }
 
 .lineage-col-hint {
-  font-size: 11px;
-  color: #52525b;
-  letter-spacing: 0.01em;
+  font-size: 0.6875rem;
+  color: var(--text-color-muted);
 }
 
 .lineage-stage {
@@ -375,6 +374,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
+  background: var(--background-color);
 }
 
 .lineage-svg {
@@ -386,27 +386,58 @@
   transition: opacity 160ms ease;
 
   &.is-dimmed {
-    opacity: 0.18;
+    opacity: 0.2;
   }
 }
 
+.lineage-node-bg {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1;
+  transition: fill 120ms ease, stroke 120ms ease;
+}
+
+.lineage-node:hover .lineage-node-bg,
+.lineage-node.is-focused .lineage-node-bg {
+  fill: var(--hover-color);
+  stroke: var(--border-color);
+}
+
+.lineage-node.is-selected .lineage-node-bg {
+  fill: var(--background-color-alt);
+}
+
 .lineage-node-label {
-  font-size: 12.5px;
+  font-size: 0.78rem;
   font-weight: 500;
-  letter-spacing: -0.005em;
+  fill: var(--text-color);
   pointer-events: none;
+}
+
+.lineage-node.is-selected .lineage-node-label,
+.lineage-node.is-focused .lineage-node-label {
+  fill: var(--text-color-strong);
 }
 
 .lineage-node-count {
   font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
+  fill: var(--text-color-muted);
   pointer-events: none;
+}
+
+.lineage-node.is-focused .lineage-node-count {
+  fill: var(--text-color);
 }
 
 .lineage-edge {
   cursor: pointer;
   transition: opacity 160ms ease;
+}
+
+.lineage-pill-bg {
+  fill: var(--background-color-alt);
 }
 
 .lineage-pill-text {
@@ -419,73 +450,73 @@
 
 .lineage-empty {
   height: 100%;
-  min-height: 280px;
+  min-height: 17rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 24px;
+  gap: 0.5rem;
+  padding: 1.5rem;
   text-align: center;
 }
 
 .lineage-empty-title {
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 300;
-  color: #d4d4d8;
+  color: var(--text-color-strong);
   text-transform: lowercase;
 }
 
 .lineage-empty-sub {
   margin: 0;
-  max-width: 420px;
-  font-size: 12px;
-  color: #71717a;
+  max-width: 26rem;
+  font-size: 0.75rem;
+  color: var(--text-color-muted);
 }
 
 .lineage-empty-actions {
-  margin-top: 8px;
+  margin-top: 0.5rem;
 }
 
 // Bottom Matched-Frames Filmstrip Drawer
 .lineage-drawer {
   flex-shrink: 0;
-  height: 158px;
+  height: 10rem;
   display: flex;
   flex-direction: column;
-  background: #16161a;
-  border-top: 1px solid #27272a;
+  background: var(--background-color-alt);
+  border-top: 1px solid var(--border-color);
 }
 
 .lineage-drawer-header {
   flex-shrink: 0;
-  height: 38px;
-  padding: 0 18px;
+  height: 2.375rem;
+  padding: 0 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid #222228;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border-color);
 }
 
 .lineage-drawer-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   min-width: 0;
 }
 
 .lineage-drawer-bar {
   width: 3px;
-  height: 14px;
+  height: 0.875rem;
   border-radius: 1.5px;
   flex-shrink: 0;
 }
 
 .lineage-drawer-title {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
-  color: #f4f4f5;
+  color: var(--text-color-strong);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -493,15 +524,15 @@
 
 .lineage-drawer-sub {
   font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
-  font-size: 11px;
-  color: #71717a;
+  font-size: 0.6875rem;
+  color: var(--text-color-muted);
   white-space: nowrap;
 }
 
 .lineage-drawer-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   flex-shrink: 0;
 }
 
@@ -510,37 +541,37 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-  color: #71717a;
+  font-size: 0.75rem;
+  color: var(--text-color-muted);
 }
 
 .lineage-filmstrip {
   flex: 1;
   min-height: 0;
-  padding: 10px 18px;
+  padding: 0.625rem 1rem;
   display: flex;
   align-items: stretch;
-  gap: 10px;
+  gap: 0.625rem;
   overflow-x: auto;
   overflow-y: hidden;
 }
 
 .lineage-frame-tile {
-  flex: 0 0 132px;
+  flex: 0 0 8.25rem;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 5px;
-  background: #111114;
-  border: 1px solid #232329;
-  border-radius: 3px;
+  gap: 0.3rem;
+  padding: 0.3rem;
+  background: var(--background-color);
+  border: 1px solid var(--border-color);
+  border-radius: 0.25rem;
   text-align: left;
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease;
 
   &:hover {
-    background: #1c1c22;
-    border-color: #3f3f46;
+    background: var(--hover-color);
+    border-color: var(--accent-color);
   }
 }
 
@@ -548,8 +579,8 @@
   flex: 1;
   min-height: 0;
   width: 100%;
-  background: #0b0b0d;
-  border-radius: 2px;
+  background: var(--shade2);
+  border-radius: 0.15rem;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -571,9 +602,9 @@
 }
 
 .lineage-frame-export {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 500;
-  color: #e4e4e7;
+  color: var(--text-color-strong);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -581,8 +612,8 @@
 
 .lineage-frame-source {
   font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
-  font-size: 10px;
-  color: #71717a;
+  font-size: 0.625rem;
+  color: var(--text-color-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -602,11 +633,11 @@
   padding: 8px 9px;
   background: var(--background-color-alt);
   border: 1px solid var(--border-color);
-  border-left: 2.5px solid #f59e0b;
+  border-left: 2.5px solid var(--accent-color-yellow);
   border-radius: 3px;
 
   &.is-digital {
-    border-left-color: #60a5fa;
+    border-left-color: var(--accent-color-blue);
   }
 }
 

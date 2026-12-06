@@ -15,8 +15,8 @@ type SelectionState =
   | { type: 'edge'; id: string }
   | undefined;
 
-const FILM_COLOR = '#f59e0b';
-const DIGITAL_COLOR = '#60a5fa';
+const FILM_COLOR = 'var(--lineage-film)';
+const DIGITAL_COLOR = 'var(--lineage-digital)';
 
 const ROW_HEIGHT = 34;
 const ROW_GAP = 4;
@@ -674,12 +674,12 @@ const LineageView = observer(() => {
                     {isFocused && (
                       <g transform={`translate(${midX}, ${midY})`}>
                         <rect
+                          className="lineage-pill-bg"
                           x={-18}
                           y={-9}
                           width={36}
                           height={18}
                           rx={9}
-                          fill="#18181c"
                           stroke={color}
                           strokeWidth={1}
                         />
@@ -709,7 +709,6 @@ const LineageView = observer(() => {
                 const isSelected = selection?.type === 'source' && selection.id === node.id;
                 const isFocused = highlight !== undefined && highlight.activeSources.has(node.id);
                 const isDimmed = highlight !== undefined && !isFocused;
-                const isHover = hovered?.type === 'source' && hovered.id === node.id;
                 const maxChars = Math.max(14, Math.floor((layout.colWidth - 82) / 7.2));
 
                 return (
@@ -738,17 +737,13 @@ const LineageView = observer(() => {
 
                     {/* Borderless until hovered/selected row surface */}
                     <rect
+                      className="lineage-node-bg"
                       x={0}
                       y={0}
                       width={layout.colWidth}
                       height={ROW_HEIGHT}
                       rx={3}
-                      fill={
-                        isSelected ? '#222228' : isFocused || isHover ? '#1b1b20' : 'transparent'
-                      }
-                      stroke={isSelected ? color : isFocused ? '#2e2e36' : 'transparent'}
-                      strokeWidth={1}
-                      strokeOpacity={isSelected ? 0.55 : 1}
+                      style={isSelected ? { stroke: color, strokeOpacity: 0.65 } : undefined}
                     />
 
                     {/* Ableton precision color strip */}
@@ -768,7 +763,6 @@ const LineageView = observer(() => {
                       x={12}
                       y={ROW_HEIGHT / 2}
                       dominantBaseline="central"
-                      fill={isSelected || isFocused ? '#f4f4f5' : '#d4d4d8'}
                     >
                       {truncateLabel(node.name, maxChars)}
                     </text>
@@ -780,7 +774,6 @@ const LineageView = observer(() => {
                       y={ROW_HEIGHT / 2}
                       textAnchor="end"
                       dominantBaseline="central"
-                      fill={isFocused ? '#e4e4e7' : '#71717a'}
                     >
                       {node.linkedFiles}/{node.totalFiles}
                     </text>
@@ -790,8 +783,10 @@ const LineageView = observer(() => {
                       cx={layout.colWidth}
                       cy={ROW_HEIGHT / 2}
                       r={isFocused ? 4 : 3}
-                      fill={isFocused ? color : node.linkedFiles > 0 ? '#27272a' : '#18181b'}
-                      stroke={isFocused ? color : node.linkedFiles > 0 ? color : '#3f3f46'}
+                      fill={isFocused ? color : 'var(--background-color-alt)'}
+                      stroke={
+                        isFocused ? color : node.linkedFiles > 0 ? color : 'var(--border-color)'
+                      }
                       strokeWidth={1.25}
                     />
                   </g>
@@ -809,7 +804,6 @@ const LineageView = observer(() => {
                 const isSelected = selection?.type === 'gallery' && selection.id === node.id;
                 const isFocused = highlight !== undefined && highlight.activeGalleries.has(node.id);
                 const isDimmed = highlight !== undefined && !isFocused;
-                const isHover = hovered?.type === 'gallery' && hovered.id === node.id;
                 const maxChars = Math.max(14, Math.floor((layout.colWidth - 82) / 7.2));
 
                 // Accent tint from the first connected active (or any) source
@@ -820,7 +814,7 @@ const LineageView = observer(() => {
                 );
                 const accent = connectedEdge
                   ? colorForKind(sourceMap.get(connectedEdge.sourceFolderId)?.kind)
-                  : '#71717a';
+                  : 'var(--text-color-muted)';
 
                 return (
                   <g
@@ -845,17 +839,13 @@ const LineageView = observer(() => {
                     </title>
 
                     <rect
+                      className="lineage-node-bg"
                       x={0}
                       y={0}
                       width={layout.colWidth}
                       height={ROW_HEIGHT}
                       rx={3}
-                      fill={
-                        isSelected ? '#222228' : isFocused || isHover ? '#1b1b20' : 'transparent'
-                      }
-                      stroke={isSelected ? accent : isFocused ? '#2e2e36' : 'transparent'}
-                      strokeWidth={1}
-                      strokeOpacity={isSelected ? 0.55 : 1}
+                      style={isSelected ? { stroke: accent, strokeOpacity: 0.65 } : undefined}
                     />
 
                     {/* Patch jack on left edge */}
@@ -863,8 +853,14 @@ const LineageView = observer(() => {
                       cx={0}
                       cy={ROW_HEIGHT / 2}
                       r={isFocused ? 4 : 3}
-                      fill={isFocused ? accent : node.linkedFiles > 0 ? '#27272a' : '#18181b'}
-                      stroke={isFocused ? accent : node.linkedFiles > 0 ? '#71717a' : '#3f3f46'}
+                      fill={isFocused ? accent : 'var(--background-color-alt)'}
+                      stroke={
+                        isFocused
+                          ? accent
+                          : node.linkedFiles > 0
+                          ? 'var(--text-color-muted)'
+                          : 'var(--border-color)'
+                      }
                       strokeWidth={1.25}
                     />
 
@@ -874,7 +870,6 @@ const LineageView = observer(() => {
                       x={14}
                       y={ROW_HEIGHT / 2}
                       dominantBaseline="central"
-                      fill={isSelected || isFocused ? '#f4f4f5' : '#d4d4d8'}
                     >
                       {truncateLabel(node.name, maxChars)}
                     </text>
@@ -886,7 +881,6 @@ const LineageView = observer(() => {
                       y={ROW_HEIGHT / 2}
                       textAnchor="end"
                       dominantBaseline="central"
-                      fill={isFocused ? '#e4e4e7' : '#71717a'}
                     >
                       {node.linkedFiles}/{node.totalFiles}
                     </text>
