@@ -518,6 +518,12 @@ Probe pitfalls that cost time:
   timeline's scroll bar is always there (one that came with zooming made it taller and cut the panel).
   Anything laid over the surface with controls of its own needs `data-surface-overlay`: the surface
   listens before React does and would capture the pointer away from its buttons.
+- The lineage graph (`LineageView`, `lineage.scss`) has one colour: what is traced takes `--accent-color`,
+  everything else is graphite (`--text-color-muted`), and a chosen row the selection colour. Its colours,
+  widths and fades live in the stylesheet as classes (`is-focused`, `is-dimmed`), never as SVG attributes:
+  attributes jumped while classes fade. Each row catches the pointer over half of the gap to its neighbours
+  (`NodeSurface`), and leaving one lets go only after `HOVER_LINGER`: between two rows the whole graph used
+  to flash back to full brightness for a frame.
 - The viewer (one image open) keeps the search bar in its toolbar; searching from there goes back to the
   gallery with the results.
 - Dragging in the lists of the side panel (`Outliner/TreeItemDnD.ts`): one shared line that glides between

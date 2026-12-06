@@ -86,11 +86,7 @@ const LineageInspectorSection = observer(({ fileId }: { fileId: string }) => {
             </button>
           </div>
         ) : sourceMatch !== undefined && sourceFolder !== undefined ? (
-          <div
-            className={`inspector-lineage-card ${
-              sourceFolder.kind === 'digital' ? 'is-digital' : ''
-            }`}
-          >
+          <div className="inspector-lineage-card">
             <span className="inspector-lineage-folder">{sourceFolder.name}</span>
             <span className="inspector-lineage-file">{sourceMatch.sourceFile.name}</span>
             <div className="inspector-lineage-actions">
@@ -104,14 +100,14 @@ const LineageInspectorSection = observer(({ fileId }: { fileId: string }) => {
                   )
                 }
               >
-                Open Source →
+                Open roll
               </button>
               <button
                 type="button"
                 className="inspector-lineage-btn"
                 onClick={() => uiStore.openLineage({ type: 'source', id: sourceFolder.id })}
               >
-                Show in Graph
+                Show in lineage
               </button>
             </div>
           </div>
@@ -137,7 +133,7 @@ const LineageInspectorSection = observer(({ fileId }: { fileId: string }) => {
                       lineageStore.openFolderInLibrary(gal.folderPath, m.galleryFile.id)
                     }
                   >
-                    {gal.name} →
+                    {gal.name}
                   </button>
                 );
               })}
@@ -148,12 +144,12 @@ const LineageInspectorSection = observer(({ fileId }: { fileId: string }) => {
                   uiStore.openLineage({ type: 'source', id: galleryMatches[0].sourceFolderId })
                 }
               >
-                Show in Graph
+                Show in lineage
               </button>
             </div>
           </div>
         ) : (
-          <span className="inspector-lineage-muted">No linked source roll or gallery export</span>
+          <span className="inspector-lineage-muted">Not traced to a roll or a gallery</span>
         )}
       </div>
     </section>

@@ -792,10 +792,11 @@
   background: var(--hover-color);
 }
 
-// A row of choices, one pressed
+// A row of choices, one pressed (the lineage graph has them too)
 // Joined buttons, the chosen one filled. The global [role='radiogroup'] rule (controls/radio.scss) puts a
 // gap between them, which showed the panel through: undone here
-.workspace-video-choices {
+.workspace-video-choices,
+.lineage-choices {
   display: inline-flex;
   flex: none;
   gap: 0;
