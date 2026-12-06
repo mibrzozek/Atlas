@@ -173,6 +173,34 @@ export function toggleOrigin(
 }
 
 /** Infers whether an origin folder is a film scan roll or a digital RAW shoot */
+/** A roll or a gallery folder of the graph, by what it is and its id */
+export type LineageNodeRef = { type: 'source' | 'gallery'; id: string };
+
+const comparablePath = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+/**
+ * The roll or gallery folder a folder of the Sources panel is, or lies inside (the deepest one, should a
+ * Source with files of its own be a folder of the graph as well); nothing for a folder Lineage does not read
+ */
+export function lineageNodeAt(
+  graph: Pick<LineageGraph, 'sources' | 'galleries'>,
+  path: string,
+): LineageNodeRef | undefined {
+  const asked = comparablePath(path);
+  const candidates = [
+    ...graph.sources.map((node) => ({ type: 'source' as const, node })),
+    ...graph.galleries.map((node) => ({ type: 'gallery' as const, node })),
+  ].filter(({ node }) => {
+    const folder = comparablePath(node.folderPath);
+    return asked === folder || asked.startsWith(`${folder}/`);
+  });
+  if (candidates.length === 0) {
+    return undefined;
+  }
+  const [deepest] = candidates.sort((a, b) => b.node.folderPath.length - a.node.folderPath.length);
+  return { type: deepest.type, id: deepest.node.id };
+}
+
 export function inferOriginKind(
   locationName: string,
   folderName: string,

@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { action, computed, makeObservable, observable, runInAction } from 'mobx';
+import { action, computed, makeObservable, observable, runInAction, when } from 'mobx';
 
 import {
   buildLineageGraph,
@@ -9,6 +9,7 @@ import {
   LineageFolderNode,
   LineageGraph,
   LineageMatch,
+  lineageNodeAt,
   Medium,
   newMedium,
   OriginChoice,
@@ -17,6 +18,7 @@ import {
   XmpLineageMeta,
 } from 'common/lineage';
 import { LineageCacheRow, LineageDatabase } from '../../backend/lineage-db';
+import { AppToaster } from '../components/Toaster';
 import { ClientLocation } from '../entities/Location';
 import { ClientStringSearchCriteria } from '../entities/SearchCriteria';
 import RootStore from './RootStore';
@@ -390,6 +392,39 @@ class LineageStore {
   }
 
   /** Navigates Atlas's main Library straight to a film roll, digital shoot, or gallery folder */
+  /**
+   * Lineage opened on a folder of the Sources panel: an origin Source shows only its own rolls; a roll or a
+   * gallery, or a folder inside one, is inspected alone with what it is linked to
+   */
+  @action.bound async inspectFolder(path: string): Promise<void> {
+    const { uiStore, locationStore } = this.rootStore;
+    uiStore.openLineage();
+    const origin = this.originLocations.find((location) => location.path === path);
+    if (origin !== undefined) {
+      this.showOrigins(new Set([origin.id]));
+      return;
+    }
+    await when(() => this.hasScanned && !this.isScanning);
+    const node = lineageNodeAt(this.graph, path);
+    if (node !== undefined) {
+      uiStore.openLineage({ ...node, inspect: true });
+    } else {
+      const isGallery = this.galleryLocations.some((location) => location.path === path);
+      const isSource = locationStore.locationList.some((location) => location.path === path);
+      AppToaster.show(
+        {
+          message: isGallery
+            ? 'All galleries are shown: pick a gallery folder to inspect it alone'
+            : isSource
+            ? 'This Source is not an origin or a gallery: choose what it is under the wrench in Lineage'
+            : 'No photo in this folder is traced yet',
+          timeout: 6000,
+        },
+        'lineage-inspect',
+      );
+    }
+  }
+
   @action.bound openFolderInLibrary(folderPath: string, highlightFileId?: string): void {
     const { uiStore, fileStore } = this.rootStore;
     uiStore.closeLineage();

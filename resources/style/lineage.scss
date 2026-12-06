@@ -60,29 +60,6 @@
   flex-shrink: 0;
 }
 
-.lineage-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-
-  input {
-    width: 13rem;
-    height: 1.75rem;
-    padding: 0 1.5rem 0 0.5rem;
-    font-size: 0.75rem;
-  }
-}
-
-.lineage-search-clear {
-  position: absolute;
-  right: 0.125rem;
-  min-width: 1.25rem;
-  min-height: 1.25rem;
-  border-radius: 0.25rem;
-  color: var(--text-color-muted);
-  font-size: 0.875rem;
-}
-
 // Plain buttons, as everywhere in the app; the one that is open stays pressed
 .lineage-btn {
   height: 1.75rem;
@@ -145,23 +122,23 @@
   max-height: min(28rem, 70vh);
 }
 
-// The settings window: the layout of Settings, with text set for reading
+// The settings: a dialog at the gallery's corner like Tags and Collections, the tabs of Settings inside
+dialog:has(#lineage-settings) {
+  max-width: none;
+}
+
 #lineage-settings {
-  height: 100%;
-  background-color: var(--background-color);
-
-  h3 {
-    margin: 1.5rem 0 0.5rem;
-  }
-
-  .lineage-settings-rows > h3:first-child {
-    margin-top: 0.5rem;
-  }
+  width: min(62rem, 86vw);
+  height: min(40rem, 66vh);
 }
 
 .lineage-settings-text {
   max-width: 38rem;
   line-height: 1.5;
+
+  h3 {
+    margin: 1.5rem 0 0.5rem;
+  }
 
   p {
     margin: 0 0 0.75rem;
@@ -184,60 +161,130 @@
   }
 }
 
-.lineage-settings-hint {
-  margin: 0 0 0.75rem;
-  color: var(--text-color-muted);
-}
-
-// A Source per row: its name, what it was made on, then its button at the end
-.lineage-settings-rows {
-  display: grid;
-  grid-template-columns: 12rem auto auto;
-  justify-content: start;
-  align-items: center;
-  gap: 0.5rem 1rem;
-
-  select {
-    width: 12rem;
-  }
-
-  > button,
-  > .lineage-choices {
-    justify-self: start;
-  }
-
-  > h3,
-  > .lineage-settings-hint {
-    grid-column: 1 / -1;
-  }
-
-  > .lineage-settings-hint {
-    margin-bottom: 0.25rem;
-  }
-}
-
-.lineage-settings-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-color-strong);
-}
-
-.lineage-settings-medium,
-.lineage-settings-read {
+// Origins and galleries side by side, each a bordered list with its count, as collections and tags
+.lineage-manager {
   display: flex;
-  align-items: center;
-  gap: 1rem;
+  flex-direction: column;
+  gap: 0.75rem;
+  height: calc(100% - 3.5rem);
 
-  .input {
-    box-sizing: border-box;
-    width: 12rem;
-    height: 1.75rem;
-    padding: 0 0.5rem;
+  .lineage-manager-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
   }
 
-  .lineage-settings-hint {
+  .lineage-manager-medium {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+
+    .input {
+      box-sizing: border-box;
+      width: 15rem;
+      height: 1.75rem;
+      padding: 0 0.5rem;
+    }
+  }
+
+  .lineage-manager-columns {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 1rem;
+  }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 0.0625rem solid var(--border-color);
+    border-radius: 0.25rem;
+    background: var(--background-color-alt);
+
+    > header {
+      display: flex;
+      align-items: center;
+      min-height: 2.75rem;
+      box-sizing: border-box;
+      padding: 0.375rem 0.75rem;
+      border-bottom: 0.0625rem solid var(--border-color);
+
+      h3 {
+        margin: 0;
+        white-space: nowrap;
+
+        small {
+          margin-inline-start: 0.25em;
+          font-weight: normal;
+          color: var(--text-color-muted);
+        }
+      }
+    }
+
+    > ul {
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      overflow: hidden auto;
+    }
+
+    // Adding sits at the foot of its list, the button at the end of the row
+    > footer {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      border-top: 0.0625rem solid var(--border-color);
+
+      select {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  }
+
+  .lineage-manager-hint {
     margin: 0;
+    padding: 0.5rem 0.75rem;
+    color: var(--text-color-muted);
+    border-bottom: 0.0625rem solid var(--border-color);
+  }
+
+  .lineage-manager-card {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.5rem 0 0.75rem;
+    border-bottom: 0.0625rem solid var(--border-color);
+
+    &:hover {
+      background: var(--hover-color);
+    }
+  }
+
+  .lineage-manager-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: bold;
+    color: var(--text-color-strong);
+  }
+
+  .lineage-manager-remove {
+    flex: none;
+    color: var(--text-color-muted);
+
+    &:hover {
+      color: var(--text-color-strong);
+    }
   }
 }
 

@@ -265,7 +265,10 @@ class UiStore {
   @observable isSlideMode: boolean = false;
   @observable isLineageOpen: boolean = false;
   @observable isLineageSettingsOpen: boolean = false;
-  @observable lineageFocus: { type: 'source' | 'gallery'; id: string } | undefined = undefined;
+  /** What Lineage opens on: traced, or with `inspect` shown alone with what it is linked to */
+  @observable lineageFocus:
+    | { type: 'source' | 'gallery'; id: string; inspect?: boolean }
+    | undefined = undefined;
   @observable isFullScreen: boolean = false;
   @observable outlinerWidth: number = UiStore.MIN_OUTLINER_WIDTH;
   @observable inspectorWidth: number = UiStore.MIN_INSPECTOR_WIDTH;
@@ -633,12 +636,15 @@ class UiStore {
     this.isLineageOpen = false;
   }
 
-  @action.bound openLineage(focus?: { type: 'source' | 'gallery'; id: string }): void {
+  @action.bound openLineage(focus?: {
+    type: 'source' | 'gallery';
+    id: string;
+    inspect?: boolean;
+  }): void {
     this.activeWorkspaceId = undefined;
     this.isLineageOpen = true;
-    if (focus !== undefined) {
-      this.lineageFocus = focus;
-    }
+    // Opened plainly, it opens on nothing: an earlier focus would be applied again
+    this.lineageFocus = focus;
     const { lineageStore } = this.rootStore;
     if (!lineageStore.hasScanned && !lineageStore.isScanning) {
       void lineageStore.scan();

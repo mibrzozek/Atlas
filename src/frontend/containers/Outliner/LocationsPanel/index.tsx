@@ -137,7 +137,7 @@ const DirectoryMenu = observer(
     location: ClientLocation | ClientSubLocation;
     onExclude: (subLocation: ClientSubLocation) => void;
   }) => {
-    const { uiStore } = useStore();
+    const { uiStore, lineageStore } = useStore();
 
     const path = location instanceof ClientLocation ? location.path : location.path;
 
@@ -160,6 +160,11 @@ const DirectoryMenu = observer(
           onClick={handleReplaceSearch}
           text="Replace Search Query"
           icon={IconSet.REPLACE}
+        />
+        <MenuItem
+          onClick={() => void lineageStore.inspectFolder(path)}
+          text="Inspect in Lineage View"
+          icon={IconSet.LINEAGE}
         />
         <MenuDivider />
         {location instanceof ClientSubLocation && (

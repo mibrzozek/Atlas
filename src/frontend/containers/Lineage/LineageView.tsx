@@ -16,6 +16,8 @@ import OriginPicker from './OriginPicker';
 
 type ScopeFilter = 'linked' | 'latest' | 'all';
 
+type InspectedNode = { type: 'source' | 'gallery'; id: string } | undefined;
+
 type SelectionState =
   | { type: 'source'; id: string }
   | { type: 'gallery'; id: string }
@@ -39,9 +41,11 @@ const LineageView = observer(() => {
   const { lineageStore, uiStore } = useStore();
   const { graph, isScanning, scanProgress, hasScanned, lastError, shownOrigins } = lineageStore;
 
-  const [query, setQuery] = useState('');
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('linked');
   const [selection, setSelection] = useState<SelectionState>(undefined);
+  // Inspecting: a click on a roll or a gallery shows it alone with what it is linked to
+  const [isInspecting, setIsInspecting] = useState(false);
+  const [inspected, setInspected] = useState<InspectedNode>(undefined);
   const [hovered, setHoveredNow] = useState<SelectionState>(undefined);
   const letGo = useRef<number>();
   const setHovered = (next: SelectionState) => {
@@ -64,7 +68,10 @@ const LineageView = observer(() => {
       setSelection({ type: focus.type, id: focus.id });
       setScopeFilter('all');
       lineageStore.showOrigins('all');
-      setQuery('');
+      if (focus.inspect === true) {
+        setIsInspecting(true);
+        setInspected({ type: focus.type, id: focus.id });
+      }
     }
   }, [uiStore.lineageFocus, lineageStore]);
 
@@ -94,22 +101,38 @@ const LineageView = observer(() => {
   // Close on Escape (or clear selection first)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') {
+      // The settings dialog closes itself first
+      if (e.key !== 'Escape' || uiStore.isLineageSettingsOpen) {
         return;
       }
       if (selection !== undefined) {
         setSelection(undefined);
+      } else if (inspected !== undefined) {
+        setInspected(undefined);
       } else {
         uiStore.closeLineage();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selection, uiStore]);
+  }, [selection, inspected, uiStore]);
 
-  // The chosen origins with the galleries they lead to, then narrowed by the filter or the scope
+  // What is inspected with what it is linked to; otherwise the chosen origins with the galleries they lead
+  // to, narrowed by the scope
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    if (inspected !== undefined) {
+      const isSource = inspected.type === 'source';
+      const edges = graph.edges.filter(
+        (e) => (isSource ? e.sourceFolderId : e.galleryFolderId) === inspected.id,
+      );
+      const sourceIds = new Set(isSource ? [inspected.id] : edges.map((e) => e.sourceFolderId));
+      const galleryIds = new Set(isSource ? edges.map((e) => e.galleryFolderId) : [inspected.id]);
+      return {
+        sources: graph.sources.filter((s) => sourceIds.has(s.id)),
+        galleries: graph.galleries.filter((g) => galleryIds.has(g.id)),
+        edges,
+      };
+    }
 
     const shownSources = graph.sources.filter((s) => isOriginShown(shownOrigins, s.locationId));
     const shownSourceIds = new Set(shownSources.map((s) => s.id));
@@ -122,25 +145,7 @@ const LineageView = observer(() => {
         ? graph.galleries
         : graph.galleries.filter((g) => reachedGalleryIds.has(g.id));
 
-    if (q.length > 0) {
-      const matchedSourceIds = new Set(
-        sources.filter((s) => s.name.toLowerCase().includes(q)).map((s) => s.id),
-      );
-      const matchedGalleryIds = new Set(
-        galleries.filter((g) => g.name.toLowerCase().includes(q)).map((g) => g.id),
-      );
-      // Include opposite endpoints connected to matched nodes so ribbons remain intact
-      for (const e of shownEdges) {
-        if (matchedSourceIds.has(e.sourceFolderId)) {
-          matchedGalleryIds.add(e.galleryFolderId);
-        }
-        if (matchedGalleryIds.has(e.galleryFolderId)) {
-          matchedSourceIds.add(e.sourceFolderId);
-        }
-      }
-      sources = sources.filter((s) => matchedSourceIds.has(s.id));
-      galleries = galleries.filter((g) => matchedGalleryIds.has(g.id));
-    } else if (scopeFilter === 'linked') {
+    if (scopeFilter === 'linked') {
       const linkedSourceIds = new Set(shownEdges.map((e) => e.sourceFolderId));
       const linkedGalleryIds = new Set(shownEdges.map((e) => e.galleryFolderId));
       sources = sources.filter((s) => linkedSourceIds.has(s.id));
@@ -162,7 +167,7 @@ const LineageView = observer(() => {
     );
 
     return { sources, galleries, edges };
-  }, [graph, shownOrigins, scopeFilter, query]);
+  }, [graph, shownOrigins, scopeFilter, inspected]);
 
   const sourceMap = useMemo(() => new Map(graph.sources.map((s) => [s.id, s])), [graph.sources]);
   const galleryMap = useMemo(
@@ -307,6 +312,17 @@ const LineageView = observer(() => {
 
   const totalLinks = useMemo(() => graph.edges.reduce((sum, e) => sum + e.count, 0), [graph.edges]);
 
+  /** A click on a roll or a gallery: inspected alone while inspecting (a second click shows all again), else traced */
+  const pick = (node: { type: 'source' | 'gallery'; id: string }) => {
+    if (!isInspecting) {
+      toggleSelection(node);
+      return;
+    }
+    const isSame = inspected?.type === node.type && inspected.id === node.id;
+    setInspected(isSame ? undefined : node);
+    setSelection(isSame ? undefined : node);
+  };
+
   const toggleSelection = (next: SelectionState) => {
     if (
       next !== undefined &&
@@ -351,27 +367,6 @@ const LineageView = observer(() => {
         </div>
 
         <div className="lineage-controls">
-          <div className="lineage-search">
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter rolls, shoots and galleries"
-              aria-label="Filter lineage folders"
-            />
-            {query.length > 0 && (
-              <button
-                type="button"
-                className="lineage-search-clear"
-                onClick={() => setQuery('')}
-                aria-label="Clear filter"
-                data-tooltip="Clear filter"
-              >
-                ×
-              </button>
-            )}
-          </div>
-
           <div className="lineage-choices" role="radiogroup" aria-label="Show">
             {(
               [
@@ -402,6 +397,19 @@ const LineageView = observer(() => {
               Clear
             </button>
           )}
+
+          <button
+            type="button"
+            className="lineage-btn"
+            aria-pressed={isInspecting}
+            onClick={() => {
+              setIsInspecting(!isInspecting);
+              setInspected(undefined);
+            }}
+            data-tooltip="Click a roll or a gallery to show it alone, with what it is linked to"
+          >
+            Inspect
+          </button>
 
           <button
             type="button"
@@ -443,7 +451,11 @@ const LineageView = observer(() => {
         </div>
         <div className="lineage-col-head lineage-col-head-center">
           <span className="lineage-col-hint">
-            {selection === undefined
+            {inspected !== undefined
+              ? 'Click it again, or Esc, to show everything'
+              : isInspecting
+              ? 'Click a roll or a gallery to inspect it'
+              : selection === undefined
               ? 'Click a roll, a gallery or a line to trace it'
               : 'Esc, or a click on the background, stops tracing'}
           </span>
@@ -491,14 +503,15 @@ const LineageView = observer(() => {
             </div>
           ) : (
             <div className="lineage-empty">
-              <div className="lineage-empty-title">Nothing matches this filter</div>
-              <p className="lineage-empty-sub">Clear the filter, or show all folders.</p>
+              <div className="lineage-empty-title">Nothing is linked yet</div>
+              <p className="lineage-empty-sub">
+                Show all folders, or read the galleries again under the wrench.
+              </p>
               <div className="lineage-empty-actions">
                 <button
                   type="button"
                   className="lineage-btn btn-outlined"
                   onClick={() => {
-                    setQuery('');
                     setScopeFilter('all');
                     lineageStore.showOrigins('all');
                   }}
@@ -589,7 +602,7 @@ const LineageView = observer(() => {
                     onMouseLeave={() => setHovered(undefined)}
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleSelection({ type: 'source', id: node.id });
+                      pick({ type: 'source', id: node.id });
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
@@ -654,7 +667,7 @@ const LineageView = observer(() => {
                     onMouseLeave={() => setHovered(undefined)}
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleSelection({ type: 'gallery', id: node.id });
+                      pick({ type: 'gallery', id: node.id });
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();

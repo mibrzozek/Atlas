@@ -3,39 +3,39 @@ import React, { useState } from 'react';
 
 import { FILM, Medium, mediumName } from 'common/lineage';
 import { Button, IconSet } from 'widgets';
-import PopupWindow from '../../components/PopupWindow';
+import { Dialog } from 'widgets/popovers';
 import Tabs, { TabItem } from '../../components/Tabs';
 import { useStore } from '../../contexts/StoreContext';
 import { ClientLocation } from '../../entities/Location';
+import { galleryCorner } from '../ContentView/utils';
 
 const TABS: readonly TabItem[] = [
+  { label: 'Sources', content: () => <Sources /> },
   { label: 'How it works', content: () => <HowItWorks /> },
   { label: 'Exporting', content: () => <Exporting /> },
-  { label: 'Sources', content: () => <Sources /> },
 ];
 
-/** Lineage's own settings window, opened by the wrench: what it is, how to export for it, and its Sources */
+/**
+ * Lineage's settings, opened by the wrench: which Sources are origins and galleries, what it is, and how to
+ * export for it. A dialog at the gallery's corner, as Tags and Collections
+ */
 const LineageSettings = observer(() => {
   const { uiStore } = useStore();
-
-  if (!uiStore.isLineageSettingsOpen) {
-    return null;
-  }
-
-  // Near the top left of the main window, large enough for the Sources tab without scrolling sideways
-  const features = `left=${window.screenX + 48},top=${window.screenY + 48},width=860,height=620`;
-
   return (
-    <PopupWindow
-      onClose={uiStore.closeLineageSettings}
-      windowName="lineage-settings"
-      closeOnEscape
-      features={features}
+    <Dialog
+      open={uiStore.isLineageSettingsOpen}
+      title="Lineage settings"
+      icon={IconSet.WRENCH}
+      onCancel={uiStore.closeLineageSettings}
+      isMovable
+      placeAt={galleryCorner}
     >
-      <div id="lineage-settings" className={uiStore.theme}>
-        <Tabs label="Lineage settings" items={TABS} />
-      </div>
-    </PopupWindow>
+      {uiStore.isLineageSettingsOpen && (
+        <div id="lineage-settings">
+          <Tabs label="Lineage settings" items={TABS} />
+        </div>
+      )}
+    </Dialog>
   );
 });
 
@@ -138,85 +138,91 @@ const Exporting = () => (
   </div>
 );
 
-/** The Sources Lineage reads: origins with what they were made on, and galleries */
+/** Origins and galleries side by side, as collections and tags are; reading again and own mediums above */
 const Sources = observer(() => {
   const { lineageStore, locationStore } = useStore();
-  const { isScanning, scanProgress, originLocations, galleryLocations } = lineageStore;
+  const { originLocations, galleryLocations } = lineageStore;
   const unused = locationStore.locationList.filter(
     (location) => lineageStore.roleOf(location.id) === 'off',
   );
 
   return (
-    <div className="lineage-settings-sources">
-      {/* Origins and galleries share one grid, so their columns and buttons line up */}
-      <div className="lineage-settings-rows">
-        <h3>Origins</h3>
-        <p className="lineage-settings-hint">
-          Sources with your unedited files: film scans, a folder per roll, or the shoots off your
-          camera.
-        </p>
-        {originLocations.map((location) => (
-          <React.Fragment key={location.id}>
-            <SourceName location={location} />
-            <MediumChoices
-              label={`What ${location.name} was made on`}
-              value={lineageStore.mediums.get(location.id)}
-              onChange={(medium) => lineageStore.setMedium(location.id, medium)}
-            />
-            <Button
-              text="Remove"
-              onClick={() => lineageStore.setLocationRole(location.id, 'off')}
-            />
-          </React.Fragment>
-        ))}
-        <AddOrigin sources={unused} />
-
-        <h3>Galleries</h3>
-        <p className="lineage-settings-hint">Sources you export your edits into.</p>
-        {galleryLocations.map((location) => (
-          <React.Fragment key={location.id}>
-            <SourceName location={location} />
-            <span />
-            <Button
-              text="Remove"
-              onClick={() => lineageStore.setLocationRole(location.id, 'off')}
-            />
-          </React.Fragment>
-        ))}
-        <AddGallery sources={unused} />
+    <div className="lineage-manager">
+      <div className="lineage-manager-toolbar">
+        <ReadAgain />
+        <AddMedium />
       </div>
 
-      <h3>Mediums</h3>
-      <p className="lineage-settings-hint">
-        Film and digital, and any of your own, such as half frame or instant.
-      </p>
-      <AddMedium />
+      <div className="lineage-manager-columns">
+        <section>
+          <header>
+            <h3>
+              Origins <small>{originLocations.length}</small>
+            </h3>
+          </header>
+          <p className="lineage-manager-hint">
+            Your unedited files: film scans, a folder per roll, or the shoots off your camera.
+          </p>
+          <ul>
+            {originLocations.map((location) => (
+              <li key={location.id} className="lineage-manager-card">
+                <SourceName location={location} />
+                <MediumChoices
+                  label={`What ${location.name} was made on`}
+                  value={lineageStore.mediums.get(location.id)}
+                  onChange={(medium) => lineageStore.setMedium(location.id, medium)}
+                />
+                <RemoveButton
+                  tooltip="No longer an origin"
+                  onClick={() => lineageStore.setLocationRole(location.id, 'off')}
+                />
+              </li>
+            ))}
+          </ul>
+          <AddOrigin sources={unused} />
+        </section>
 
-      <h3>Reading the galleries</h3>
-      <div className="lineage-settings-read">
-        <Button
-          styling="outlined"
-          icon={IconSet.RELOAD}
-          text={
-            isScanning && scanProgress !== undefined && scanProgress.total > 0
-              ? `Reading ${scanProgress.done} of ${scanProgress.total}`
-              : isScanning
-              ? 'Reading…'
-              : 'Read again'
-          }
-          disabled={isScanning}
-          onClick={() => void lineageStore.scan(true)}
-        />
-        <span className="lineage-settings-hint">After you export new photos.</span>
+        <section>
+          <header>
+            <h3>
+              Galleries <small>{galleryLocations.length}</small>
+            </h3>
+          </header>
+          <p className="lineage-manager-hint">Where you export your edits into.</p>
+          <ul>
+            {galleryLocations.map((location) => (
+              <li key={location.id} className="lineage-manager-card">
+                <SourceName location={location} />
+                <RemoveButton
+                  tooltip="No longer a gallery"
+                  onClick={() => lineageStore.setLocationRole(location.id, 'off')}
+                />
+              </li>
+            ))}
+          </ul>
+          <AddGallery sources={unused} />
+        </section>
       </div>
     </div>
   );
 });
 
 const SourceName = ({ location }: { location: ClientLocation }) => (
-  <span className="lineage-settings-name" title={location.path}>
+  <span className="lineage-manager-name" title={location.path}>
     {location.name}
   </span>
+);
+
+const RemoveButton = ({ tooltip, onClick }: { tooltip: string; onClick: () => void }) => (
+  <button
+    type="button"
+    className="btn-icon lineage-manager-remove"
+    aria-label={tooltip}
+    data-tooltip={tooltip}
+    onClick={onClick}
+  >
+    {IconSet.CLOSE}
+  </button>
 );
 
 /** Film, digital or one of the user's own, as the segmented choices of the Lineage bar */
@@ -249,7 +255,7 @@ const MediumChoices = observer(
   },
 );
 
-/** The last row of the origins: a Source not used yet, what it was made on, and Add */
+/** At the foot of the origins: a Source not used yet, what it was made on, and Add */
 const AddOrigin = observer(({ sources }: { sources: ClientLocation[] }) => {
   const { lineageStore } = useStore();
   const [locationId, setLocationId] = useState('');
@@ -257,12 +263,13 @@ const AddOrigin = observer(({ sources }: { sources: ClientLocation[] }) => {
   const chosen = sources.find((source) => source.id === locationId);
 
   return (
-    <>
+    <footer>
       <SourceSelect sources={sources} value={chosen?.id ?? ''} onChange={setLocationId} />
       <MediumChoices label="What the new origin was made on" value={medium} onChange={setMedium} />
       <Button
-        styling="filled"
-        text="Add origin"
+        styling="outlined"
+        icon={IconSet.PLUS}
+        text="Add"
         disabled={chosen === undefined}
         onClick={() => {
           if (chosen !== undefined) {
@@ -271,7 +278,7 @@ const AddOrigin = observer(({ sources }: { sources: ClientLocation[] }) => {
           }
         }}
       />
-    </>
+    </footer>
   );
 });
 
@@ -281,12 +288,12 @@ const AddGallery = observer(({ sources }: { sources: ClientLocation[] }) => {
   const chosen = sources.find((source) => source.id === locationId);
 
   return (
-    <>
+    <footer>
       <SourceSelect sources={sources} value={chosen?.id ?? ''} onChange={setLocationId} />
-      <span />
       <Button
-        styling="filled"
-        text="Add gallery"
+        styling="outlined"
+        icon={IconSet.PLUS}
+        text="Add"
         disabled={chosen === undefined}
         onClick={() => {
           if (chosen !== undefined) {
@@ -295,7 +302,7 @@ const AddGallery = observer(({ sources }: { sources: ClientLocation[] }) => {
           }
         }}
       />
-    </>
+    </footer>
   );
 });
 
@@ -315,7 +322,7 @@ const SourceSelect = ({
     onChange={(e) => onChange(e.target.value)}
   >
     <option value="" disabled>
-      {sources.length === 0 ? 'Every Source is in use' : 'Choose a Source'}
+      {sources.length === 0 ? 'Every Source is in use' : 'Add a Source…'}
     </option>
     {sources.map((source) => (
       <option key={source.id} value={source.id}>
@@ -325,6 +332,28 @@ const SourceSelect = ({
   </select>
 );
 
+const ReadAgain = observer(() => {
+  const { lineageStore } = useStore();
+  const { isScanning, scanProgress } = lineageStore;
+  return (
+    <Button
+      styling="outlined"
+      icon={IconSet.RELOAD}
+      text={
+        isScanning && scanProgress !== undefined && scanProgress.total > 0
+          ? `Reading ${scanProgress.done} of ${scanProgress.total}`
+          : isScanning
+          ? 'Reading…'
+          : 'Read again'
+      }
+      tooltip="Read the galleries again, after you export new photos"
+      disabled={isScanning}
+      onClick={() => void lineageStore.scan(true)}
+    />
+  );
+});
+
+/** A medium of the user's own, besides film and digital, such as half frame or instant */
 const AddMedium = observer(() => {
   const { lineageStore } = useStore();
   const [name, setName] = useState('');
@@ -334,12 +363,12 @@ const AddMedium = observer(() => {
   };
 
   return (
-    <div className="lineage-settings-medium">
+    <div className="lineage-manager-medium">
       <input
         className="input"
         type="text"
         value={name}
-        placeholder="New medium"
+        placeholder="New medium, such as half frame"
         aria-label="New medium"
         spellCheck={false}
         onChange={(e) => setName(e.target.value)}

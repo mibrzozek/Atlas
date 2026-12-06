@@ -2,6 +2,7 @@ import {
   buildLineageGraph,
   inferOriginKind,
   isOriginShown,
+  lineageNodeAt,
   mediumName,
   newMedium,
   toggleOrigin,
@@ -103,6 +104,32 @@ describe('lineage XMP parsing and graph matching', () => {
     const sfShoot = graph.sources.find((s) => s.name === '2026 SF Night')!;
     expect(sfShoot.kind).toBe('digital');
     expect(sfShoot.linkedFiles).toBe(1);
+  });
+});
+
+describe('finding a folder of the Sources panel in the graph', () => {
+  const node = (id: string, folderPath: string) =>
+    ({ id, folderPath } as unknown as import('../common/lineage').LineageFolderNode);
+  const graph = {
+    sources: [node('scans::R101', 'D:\\Scans\\R101'), node('loose::Loose', 'D:\\Loose')],
+    galleries: [node('gal::Coast', 'D:\\Galleries\\Coast')],
+  };
+
+  it('finds a roll and a gallery by their folder, in any case and either slash', () => {
+    expect(lineageNodeAt(graph, 'd:/scans/r101/')).toEqual({ type: 'source', id: 'scans::R101' });
+    expect(lineageNodeAt(graph, 'D:\\Galleries\\Coast')).toEqual({
+      type: 'gallery',
+      id: 'gal::Coast',
+    });
+  });
+
+  it('finds the folder a deeper one lies inside, and not one whose name only starts the same', () => {
+    expect(lineageNodeAt(graph, 'D:\\Scans\\R101\\extra')).toEqual({
+      type: 'source',
+      id: 'scans::R101',
+    });
+    expect(lineageNodeAt(graph, 'D:\\Scans\\R1010')).toBeUndefined();
+    expect(lineageNodeAt(graph, 'D:\\Galleries')).toBeUndefined();
   });
 });
 
