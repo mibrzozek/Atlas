@@ -61,7 +61,7 @@ export interface WorkspaceImageSource {
   file: {
     id: ID;
     absolutePath: string;
-    extension: string;
+    extension: FileDTO['extension'];
     width: number;
     height: number;
     dateCreated?: Date;

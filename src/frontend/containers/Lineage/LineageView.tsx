@@ -1,7 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
-import { encodeFilePath } from 'common/fs';
 import {
   isOriginShown,
   LineageEdge,
@@ -312,16 +311,27 @@ const LineageView = observer(() => {
 
   const totalLinks = useMemo(() => graph.edges.reduce((sum, e) => sum + e.count, 0), [graph.edges]);
 
-  /** A click on a roll or a gallery: inspected alone while inspecting (a second click shows all again), else traced */
+  /**
+   * A click on a roll or a gallery: while inspecting with nothing inspected yet, it is inspected alone with what
+   * it is linked to; otherwise it is traced, so inside an inspected view each link can be traced on its own
+   */
   const pick = (node: { type: 'source' | 'gallery'; id: string }) => {
-    if (!isInspecting) {
+    if (isInspecting && inspected === undefined) {
+      setInspected(node);
+      setSelection(node);
+    } else {
       toggleSelection(node);
-      return;
     }
-    const isSame = inspected?.type === node.type && inspected.id === node.id;
-    setInspected(isSame ? undefined : node);
-    setSelection(isSame ? undefined : node);
   };
+
+  const stopInspecting = () => {
+    setInspected(undefined);
+    setSelection(undefined);
+  };
+  const inspectedName =
+    inspected === undefined
+      ? undefined
+      : (inspected.type === 'source' ? sourceMap : galleryMap).get(inspected.id)?.name;
 
   const toggleSelection = (next: SelectionState) => {
     if (
@@ -404,7 +414,7 @@ const LineageView = observer(() => {
             aria-pressed={isInspecting}
             onClick={() => {
               setIsInspecting(!isInspecting);
-              setInspected(undefined);
+              stopInspecting();
             }}
             data-tooltip="Click a roll or a gallery to show it alone, with what it is linked to"
           >
@@ -444,6 +454,24 @@ const LineageView = observer(() => {
         </div>
       )}
 
+      {inspected !== undefined && (
+        <div className="lineage-inspecting">
+          <span className="lineage-inspecting-label">Inspecting:</span>
+          <span className="lineage-inspecting-name">
+            {inspectedName ?? 'a folder that is gone'}
+          </span>
+          <button
+            type="button"
+            className="lineage-btn btn-icon"
+            onClick={stopInspecting}
+            aria-label="Stop inspecting"
+            data-tooltip="Stop inspecting and show everything (Esc)"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       <div className="lineage-column-headers">
         <div className="lineage-col-head">
           <span className="lineage-col-title">Origins</span>
@@ -451,9 +479,7 @@ const LineageView = observer(() => {
         </div>
         <div className="lineage-col-head lineage-col-head-center">
           <span className="lineage-col-hint">
-            {inspected !== undefined
-              ? 'Click it again, or Esc, to show everything'
-              : isInspecting
+            {isInspecting && inspected === undefined
               ? 'Click a roll or a gallery to inspect it'
               : selection === undefined
               ? 'Click a roll, a gallery or a line to trace it'
@@ -777,13 +803,7 @@ const LineageView = observer(() => {
                       }
                     }}
                   >
-                    <div className="lineage-frame-thumb">
-                      <img
-                        src={encodeFilePath(match.galleryFile.absolutePath)}
-                        alt={match.galleryFile.name}
-                        loading="lazy"
-                      />
-                    </div>
+                    <FrameThumb fileId={match.galleryFile.id} name={match.galleryFile.name} />
                     <div className="lineage-frame-labels">
                       <span className="lineage-frame-export">{match.galleryFile.name}</span>
                       <span className="lineage-frame-source">from {match.sourceFile.name}</span>
@@ -798,6 +818,28 @@ const LineageView = observer(() => {
     </div>
   );
 });
+
+/** An export in the drawer, shown from its thumbnail once that is ready */
+const FrameThumb = ({ fileId, name }: { fileId: string; name: string }) => {
+  const { lineageStore } = useStore();
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    let isCurrent = true;
+    void lineageStore.frameSrc(fileId).then((found) => {
+      if (isCurrent) {
+        setSrc(found);
+      }
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [fileId, lineageStore]);
+  return (
+    <div className="lineage-frame-thumb">
+      {src !== undefined && <img src={src} alt={name} decoding="async" />}
+    </div>
+  );
+};
 
 /** A folder's row: its surface, and a hit area over half of the gap to each neighbour */
 const NodeSurface = ({ width }: { width: number }) => (

@@ -527,8 +527,11 @@ Probe pitfalls that cost time:
 - Lineage has no close button (Esc or the toolbar's Lineage button close it). Beside the title, the origins
   picker (`OriginPicker.tsx`) chooses which origin Sources are drawn (`shownOrigins` holds location ids),
   with only the galleries they lead to. There is no search field. **Inspect** (top right) makes a click on a
-  roll or a gallery show it alone with what it is linked to; a click on the other side pivots, the same one
-  again (or Esc) shows everything. The Sources panel's "Inspect in Lineage View" calls
+  roll or a gallery show it alone with what it is linked to, named in the "Inspecting:" bar under the header
+  (its × or Esc shows everything again). Inside, clicks trace as usual, so each link of the inspected folder
+  can be traced on its own. The drawer shows each export from its thumbnail (`LineageStore.frameSrc`, made
+  in the background when missing), never the file itself: decoding 6000 px exports blocked the page for up
+  to 160 ms per click when switching rolls; with thumbnails no task blocks it. The Sources panel's "Inspect in Lineage View" calls
   `LineageStore.inspectFolder`: an origin Source shows only its rolls, a roll or gallery folder (or one
   inside it, `lineageNodeAt`) is inspected. `openLineage()` without a focus clears the last one, or it was
   applied again on every opening. The wrench opens a movable dialog at the gallery's corner like Tags and

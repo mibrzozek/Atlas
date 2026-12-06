@@ -425,6 +425,25 @@ class LineageStore {
     }
   }
 
+  /**
+   * Where the drawer shows an export from: its thumbnail, made first when it is missing, never the
+   * full-size file (decoding those froze switching between folders). Undefined when it cannot be shown.
+   */
+  async frameSrc(fileId: string): Promise<string | undefined> {
+    const { workspaceStore, imageLoader } = this.rootStore;
+    const source = (await workspaceStore.fetchImageSources([fileId])).get(fileId);
+    if (source === undefined) {
+      return undefined;
+    }
+    try {
+      const target = { ...source.file, thumbnailPath: source.path, setThumbnailPath: () => {} };
+      await imageLoader.ensureThumbnail(target, true);
+      return source.src;
+    } catch {
+      return undefined;
+    }
+  }
+
   @action.bound openFolderInLibrary(folderPath: string, highlightFileId?: string): void {
     const { uiStore, fileStore } = this.rootStore;
     uiStore.closeLineage();
