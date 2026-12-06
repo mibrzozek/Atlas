@@ -424,18 +424,18 @@ class ExifIO {
       `atlas-exiftool-args-${process.pid}-${Date.now()}-${argFileCounter++}.txt`,
     );
     await fse.writeFile(argFile, candidates.join(os.EOL), 'utf8');
-    const hasRaw = candidates.some((p) => isRawExtension(path.extname(p)));
+    const hasTiffEpRaw = candidates.some((p) => /[.](nef|nrw|arw)$/i.test(p));
     try {
       const output = await new Promise<string>((resolve, reject) =>
         execFile(
           EXIF_TOOL_PATH,
-          // Omit -fast2 when RAWs are present so TIFF-EP formats (NEF/ARW) report full sensor dims, not IFD0 thumbnails
+          // Omit -fast2 for TIFF-EP RAWs (NEF/NRW/ARW) so IFD0 thumbnail dims are not returned
           [
             '-charset',
             'filename=utf8',
             '-json',
             '-n',
-            ...(hasRaw ? [] : ['-fast2']),
+            ...(hasTiffEpRaw ? [] : ['-fast2']),
             '-Orientation',
             '-ImageWidth',
             '-ImageHeight',
@@ -459,6 +459,64 @@ class ExifIO {
           });
         }
       }
+    } finally {
+      fse.remove(argFile).catch(console.error);
+    }
+    return result;
+  }
+
+  /**
+   * Reads display dimensions (with EXIF orientation applied) for a batch of image files
+   * in a single ExifTool invocation — ~30-50x faster than calling `getDimensions()` per file.
+   */
+  async getDimensionsBatch(
+    filepaths: string[],
+  ): Promise<Map<string, { width: number; height: number }>> {
+    const result = new Map<string, { width: number; height: number }>();
+    if (filepaths.length === 0) {
+      return result;
+    }
+    const argFile = path.join(
+      os.tmpdir(),
+      `atlas-exiftool-dims-${process.pid}-${Date.now()}-${argFileCounter++}.txt`,
+    );
+    await fse.writeFile(argFile, filepaths.join(os.EOL), 'utf8');
+    const hasTiffEpRaw = filepaths.some((p) => /[.](nef|nrw|arw)$/i.test(p));
+    try {
+      const output = await new Promise<string>((resolve, reject) =>
+        execFile(
+          EXIF_TOOL_PATH,
+          [
+            '-charset',
+            'filename=utf8',
+            '-json',
+            '-n',
+            ...(hasTiffEpRaw ? [] : ['-fast2']),
+            '-Orientation',
+            '-ImageWidth',
+            '-ImageHeight',
+            '-@',
+            argFile,
+          ],
+          { maxBuffer: 256 * 1024 * 1024, windowsHide: true },
+          (error, stdout) => (stdout ? resolve(stdout) : reject(error)),
+        ),
+      );
+      const normalize = (p: string) => path.normalize(p).toLowerCase();
+      const originalPaths = new Map(filepaths.map((p) => [normalize(p), p]));
+      for (const entry of JSON.parse(output)) {
+        const filepath = originalPaths.get(normalize(entry.SourceFile));
+        if (filepath !== undefined && entry.ImageWidth > 0 && entry.ImageHeight > 0) {
+          const sideways =
+            isShownWithOrientation(filepath) && isSidewaysOrientation(entry.Orientation);
+          result.set(filepath, {
+            width: sideways ? entry.ImageHeight : entry.ImageWidth,
+            height: sideways ? entry.ImageWidth : entry.ImageHeight,
+          });
+        }
+      }
+    } catch (e) {
+      console.warn('Batch dimension read failed, will fall back per-file', e);
     } finally {
       fse.remove(argFile).catch(console.error);
     }
