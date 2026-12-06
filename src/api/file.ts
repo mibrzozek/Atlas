@@ -31,6 +31,27 @@ export type FileDTO = {
   dateCreated: Date;
 };
 
+export const RAW_EXTENSIONS = [
+  'cr2',
+  'cr3',
+  'arw',
+  'nef',
+  'nrw',
+  'raf',
+  'dng',
+  'orf',
+  'rw2',
+  'pef',
+  'srw',
+] as const;
+export type RAW_EXTENSIONS_TYPE = (typeof RAW_EXTENSIONS)[number];
+
+const RAW_EXTENSION_SET: ReadonlySet<string> = new Set(RAW_EXTENSIONS);
+
+export function isRawExtension(ext: string): boolean {
+  return RAW_EXTENSION_SET.has(ext.toLowerCase().replace(/^\./, ''));
+}
+
 export const IMG_EXTENSIONS = [
   'gif',
   'png',
@@ -49,9 +70,9 @@ export const IMG_EXTENSIONS = [
 
   // 'xcf', // Gimp
   'exr', // OpenEXR
-  // 'raw', there are many RAW file extensions :( https://fileinfo.com/filetypes/camera_raw
+  ...RAW_EXTENSIONS,
   // 'avif',
   // 'heic', // not supported by Sharp out of the box https://github.com/lovell/sharp/issues/2871
-  // TODO: 'blend', raw, etc.?
+  // TODO: 'blend', etc.?
 ] as const;
 export type IMG_EXTENSIONS_TYPE = (typeof IMG_EXTENSIONS)[number];

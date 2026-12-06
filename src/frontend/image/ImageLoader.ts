@@ -3,7 +3,7 @@ import fse from 'fs-extra';
 import { action } from 'mobx';
 import StreamZip from 'node-stream-zip';
 
-import ExifIO from 'common/ExifIO';
+import ExifIO, { EXIF_TOOL_PATH } from 'common/ExifIO';
 import { thumbnailMaxSize } from 'common/config';
 import { encodeFilePath, getThumbnailPath } from 'common/fs';
 import { FileDTO, IMG_EXTENSIONS_TYPE } from '../../api/file';
@@ -11,12 +11,14 @@ import { ClientFile } from '../entities/File';
 import ExrLoader from './ExrLoader';
 import PsdLoader from './PSDLoader';
 import { ThumbnailTarget, generateThumbnailUsingWorker } from './ThumbnailGeneration';
+import { RawConverterWorker } from '../workers/rawConverter.worker';
 import { TifConverterWorker } from '../workers/tifConverter.worker';
 import { generateThumbnail, getBlob } from './util';
 
 type FormatHandlerType =
   | 'web'
   | 'tifLoader'
+  | 'rawLoader'
   | 'exrLoader'
   | 'psdLoader'
   | 'extractEmbeddedThumbnailOnly'
@@ -39,6 +41,17 @@ const FormatHandlers: Record<IMG_EXTENSIONS_TYPE, FormatHandlerType> = {
   kra: 'extractEmbeddedThumbnailOnly',
   // xcf: 'extractEmbeddedThumbnailOnly',
   exr: 'exrLoader',
+  cr2: 'rawLoader',
+  cr3: 'rawLoader',
+  arw: 'rawLoader',
+  nef: 'rawLoader',
+  nrw: 'rawLoader',
+  raf: 'rawLoader',
+  dng: 'rawLoader',
+  orf: 'rawLoader',
+  rw2: 'rawLoader',
+  pef: 'rawLoader',
+  srw: 'rawLoader',
   // avif: 'sharp',
 };
 
@@ -47,6 +60,10 @@ type ObjectURL = string;
 class ImageLoader {
   private tifConverter?: Promise<Remote<TifConverterWorker>>;
   private pendingTifConversions = new Map<ClientFile, Promise<ObjectURL>>();
+  private rawConverter?: Promise<Remote<RawConverterWorker>>;
+  private pendingRawConversions = new Map<ClientFile, Promise<ObjectURL | undefined>>();
+  /** Session cache of RAW files with no extractable embedded preview (e.g. stripped DNGs) */
+  private unpreviewableRawPaths = new Set<string>();
   private exrLoader: ExrLoader;
   private psdLoader: PsdLoader;
 
@@ -131,6 +148,18 @@ class ImageLoader {
         await generateThumbnailUsingWorker(file, thumbnailPath, background);
         updateThumbnailPath(file, thumbnailPath);
         break;
+      case 'rawLoader':
+        if (this.unpreviewableRawPaths.has(absolutePath)) {
+          throw new Error('RAW file has no embedded preview');
+        }
+        try {
+          await generateThumbnailUsingWorker(file, thumbnailPath, background);
+          updateThumbnailPath(file, thumbnailPath);
+        } catch (err) {
+          this.unpreviewableRawPaths.add(absolutePath);
+          throw err;
+        }
+        break;
       case 'exrLoader':
         await generateThumbnail(this.exrLoader, absolutePath, thumbnailPath, thumbnailMaxSize);
         updateThumbnailPath(file, thumbnailPath);
@@ -180,7 +209,8 @@ class ImageLoader {
         if (
           !this.pregeneratedIds.has(file.id) &&
           (FormatHandlers[file.extension] === 'web' ||
-            FormatHandlers[file.extension] === 'tifLoader') &&
+            FormatHandlers[file.extension] === 'tifLoader' ||
+            FormatHandlers[file.extension] === 'rawLoader') &&
           this.needsThumbnail(file)
         ) {
           // Failures are dealt with when the image is actually shown
@@ -200,6 +230,18 @@ class ImageLoader {
       case 'tifLoader': {
         const src = this.srcBufferCache.get(file) ?? (await this.convertTif(file));
         // Store in cache for a while, so it loads quicker when going back and forth
+        this.updateCache(file, src);
+        return src;
+      }
+      case 'rawLoader': {
+        if (this.unpreviewableRawPaths.has(file.absolutePath)) {
+          return undefined;
+        }
+        const src = this.srcBufferCache.get(file) ?? (await this.convertRaw(file));
+        if (src === undefined) {
+          this.unpreviewableRawPaths.add(file.absolutePath);
+          return undefined;
+        }
         this.updateCache(file, src);
         return src;
       }
@@ -251,6 +293,31 @@ class ImageLoader {
     return pending;
   }
 
+  /** Extracts the embedded JPEG preview of a Camera RAW file in a worker without blocking the UI */
+  private convertRaw(file: ClientFile): Promise<ObjectURL | undefined> {
+    let pending = this.pendingRawConversions.get(file);
+    if (pending === undefined) {
+      pending = (async () => {
+        if (this.rawConverter === undefined) {
+          const worker = new Worker(
+            new URL('src/frontend/workers/rawConverter.worker', import.meta.url),
+          );
+          this.rawConverter = new (wrap<typeof RawConverterWorker>(worker))();
+        }
+        const converter = await this.rawConverter;
+        const result = await converter.extractPreview(file.absolutePath, EXIF_TOOL_PATH);
+        if (result === undefined) {
+          return undefined;
+        }
+        return URL.createObjectURL(new Blob([result.data], { type: result.type }));
+      })();
+      this.pendingRawConversions.set(file, pending);
+      const forget = () => this.pendingRawConversions.delete(file);
+      pending.then(forget, forget);
+    }
+    return pending;
+  }
+
   /**
    * Loads and decodes the full image in the background, so it can be shown without delay when it is opened.
    * @param anyFormat Whether to include formats that are converted on the main thread, which makes it stutter
@@ -258,7 +325,12 @@ class ImageLoader {
    */
   async preloadImage(file: ClientFile, anyFormat = false): Promise<boolean> {
     const handlerType = FormatHandlers[file.extension];
-    if (!anyFormat && handlerType !== 'web' && handlerType !== 'tifLoader') {
+    if (
+      !anyFormat &&
+      handlerType !== 'web' &&
+      handlerType !== 'tifLoader' &&
+      handlerType !== 'rawLoader'
+    ) {
       return false;
     }
     const src = await this.getImageSrc(file);

@@ -2,7 +2,12 @@ import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 import { encodeFilePath } from 'common/fs';
 import { borderInsets, Crop, cropOf, innerImageRect } from 'common/crop';
-import { getSharpSize, OPAQUE_FORMATS, steppedSharpSize } from 'common/sharp-size';
+import {
+  BROWSER_DECODABLE,
+  getSharpSize,
+  OPAQUE_FORMATS,
+  steppedSharpSize,
+} from 'common/sharp-size';
 import {
   TEXT_LINE_HEIGHT,
   WorkspaceImageItem,
@@ -179,7 +184,10 @@ export function useSharpSource(
   );
   // Not the one of another image: the crop goes on to the next with the same element
   const sharp = last?.fileId === fileId ? last : undefined;
-  const isFullSize = size !== undefined && size.width >= source!.file.width;
+  const isFullSize =
+    size !== undefined &&
+    size.width >= source!.file.width &&
+    BROWSER_DECODABLE.has(source!.file.extension);
   const sizeKey =
     size === undefined ? 'thumbnail' : isFullSize ? 'full' : `${size.width}x${size.height}`;
 

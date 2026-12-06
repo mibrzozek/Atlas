@@ -48,6 +48,7 @@ import { action, makeObservable, observable, runInAction } from 'mobx';
 import exiftool from 'node-exiftool';
 import os from 'os';
 import path from 'path';
+import { isRawExtension, RAW_EXTENSIONS } from '../src/api/file';
 import { READ_ONLY_MESSAGE, SOURCE_FILES_READ_ONLY } from './config';
 import { IS_WIN } from './process';
 import { getExtraResourcePath } from './fs';
@@ -55,7 +56,7 @@ import { getExtraResourcePath } from './fs';
 // The exif binary is placed using ElectronBuilder's extraResources:
 const exiftoolRunnable = IS_WIN ? 'exiftool.exe' : 'exiftool.pl';
 
-const EXIF_TOOL_PATH = getExtraResourcePath(`exiftool/${exiftoolRunnable}`);
+export const EXIF_TOOL_PATH = getExtraResourcePath(`exiftool/${exiftoolRunnable}`);
 
 console.log('Exif tool path: ', EXIF_TOOL_PATH);
 const ep = new exiftool.ExiftoolProcess(EXIF_TOOL_PATH);
@@ -74,9 +75,14 @@ function isSidewaysOrientation(orientation: unknown): boolean {
   return typeof orientation === 'string' && /90|270|transpose|transverse/i.test(orientation);
 }
 
+const SHOWN_WITH_ORIENTATION_RE = new RegExp(
+  `[.](jpe?g|jfif|png|webp|${RAW_EXTENSIONS.join('|')})$`,
+  'i',
+);
+
 /** The formats for which the orientation is applied when they are displayed */
 function isShownWithOrientation(filepath: string): boolean {
-  return /[.](jpe?g|jfif|png|webp)$/i.test(filepath);
+  return SHOWN_WITH_ORIENTATION_RE.test(filepath);
 }
 
 let argFileCounter = 0;
@@ -182,11 +188,38 @@ class ExifIO {
     if (metadata.error || !metadata.data?.[0]) {
       throw new Error(metadata.error || 'No metadata entry');
     }
-    const entry = metadata.data[0];
-    return ExifIO.convertMetadataToHierarchy(
-      entry,
-      runInAction(() => this.hierarchicalSeparator),
-    );
+    const separator = runInAction(() => this.hierarchicalSeparator);
+    const embedded = ExifIO.convertMetadataToHierarchy(metadata.data[0], separator);
+
+    // For Camera RAWs, also check sibling `.xmp` sidecar (where Lightroom stores keywords)
+    const ext = path.extname(filepath);
+    if (isRawExtension(ext)) {
+      const sidecarPath = `${filepath.slice(0, filepath.length - ext.length)}.xmp`;
+      if (await fse.pathExists(sidecarPath)) {
+        try {
+          const xmpMeta = await ep.readMetadata(sidecarPath, [
+            'HierarchicalSubject',
+            'Subject',
+            'Keywords',
+            ...this.extraArgs,
+          ]);
+          if (xmpMeta.data?.[0]) {
+            const sidecarTags = ExifIO.convertMetadataToHierarchy(xmpMeta.data[0], separator);
+            const seen = new Set(embedded.map((h) => h.join('\0')));
+            for (const h of sidecarTags) {
+              const key = h.join('\0');
+              if (!seen.has(key)) {
+                seen.add(key);
+                embedded.push(h);
+              }
+            }
+          }
+        } catch {
+          // Ignore unreadable sidecar
+        }
+      }
+    }
+    return embedded;
   }
 
   async readExifTags(filepath: string, tags: string[]): Promise<(string | undefined)[]> {
@@ -391,12 +424,24 @@ class ExifIO {
       `atlas-exiftool-args-${process.pid}-${Date.now()}-${argFileCounter++}.txt`,
     );
     await fse.writeFile(argFile, candidates.join(os.EOL), 'utf8');
+    const hasRaw = candidates.some((p) => isRawExtension(path.extname(p)));
     try {
       const output = await new Promise<string>((resolve, reject) =>
         execFile(
           EXIF_TOOL_PATH,
-          // prettier-ignore
-          ['-charset', 'filename=utf8', '-json', '-n', '-fast2', '-Orientation', '-ImageWidth', '-ImageHeight', '-@', argFile],
+          // Omit -fast2 when RAWs are present so TIFF-EP formats (NEF/ARW) report full sensor dims, not IFD0 thumbnails
+          [
+            '-charset',
+            'filename=utf8',
+            '-json',
+            '-n',
+            ...(hasRaw ? [] : ['-fast2']),
+            '-Orientation',
+            '-ImageWidth',
+            '-ImageHeight',
+            '-@',
+            argFile,
+          ],
           { maxBuffer: 256 * 1024 * 1024, windowsHide: true },
           // It exits with an error code when any of the files could not be read: the others are still in the output
           (error, stdout) => (stdout ? resolve(stdout) : reject(error)),

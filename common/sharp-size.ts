@@ -1,10 +1,14 @@
+import { RAW_EXTENSIONS } from '../src/api/file';
 import { thumbnailMaxSize } from './config';
 
-/** The formats the browser can decode in a worker. Others keep being shown the way they were */
-export const SHARP_DECODABLE = new Set(['jpg', 'jpeg', 'jfif', 'png', 'webp', 'avif', 'bmp']);
+/** The formats the browser can load directly in an <img> from a file:// URL */
+export const BROWSER_DECODABLE = new Set(['jpg', 'jpeg', 'jfif', 'png', 'webp', 'avif', 'bmp']);
+
+/** The formats SharpImages / screensaverImage.worker can decode at high resolution */
+export const SHARP_DECODABLE = new Set([...BROWSER_DECODABLE, ...RAW_EXTENSIONS]);
 
 /** Formats without transparency: nothing shows through them, and they are handed back as JPEG, the fastest */
-export const OPAQUE_FORMATS = new Set(['jpg', 'jpeg', 'jfif', 'bmp']);
+export const OPAQUE_FORMATS = new Set(['jpg', 'jpeg', 'jfif', 'bmp', ...RAW_EXTENSIONS]);
 
 /** How many pixels across the thumbnail of an image has: a small image is its own thumbnail */
 export function thumbnailWidthOf(image: { width: number; height: number }): number {

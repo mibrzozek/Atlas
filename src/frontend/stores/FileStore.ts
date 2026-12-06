@@ -17,7 +17,7 @@ import { promiseAllLimit } from 'common/promise';
 import { debounce } from 'common/timeout';
 import { DataStorage } from '../../api/data-storage';
 import { ConditionDTO, OrderBy, OrderDirection } from '../../api/data-storage-search';
-import { FileDTO, IMG_EXTENSIONS_TYPE } from '../../api/file';
+import { FileDTO, IMG_EXTENSIONS_TYPE, isRawExtension } from '../../api/file';
 import { ID } from '../../api/id';
 import { RendererMessenger } from '../../ipc/renderer';
 import { AppToaster } from '../components/Toaster';
@@ -612,7 +612,7 @@ class FileStore {
     const files = await this.backend.searchFiles(conditions, 'id', OrderDirection.Asc, true);
     const images: ScreensaverImage[] = [];
     for (const file of files) {
-      const isShownAsIs = WEB_EXTENSIONS.has(file.extension);
+      const isShownAsIs = WEB_EXTENSIONS.has(file.extension) || isRawExtension(file.extension);
       const hasThumbnail = imageLoader.needsThumbnail(file);
       // Without a thumbnail, and without a format the browser can show, there is nothing to show
       if (isShownAsIs || hasThumbnail) {

@@ -2,7 +2,9 @@ import fse from 'fs-extra';
 import path from 'path';
 import { useEffect } from 'react';
 
+import { EXIF_TOOL_PATH } from 'common/ExifIO';
 import { thumbnailFormat } from 'common/config';
+import { isRawExtension } from '../../api/file';
 import { ID } from '../../api/id';
 import { ClientFile } from '../entities/File';
 
@@ -11,6 +13,7 @@ export interface IThumbnailMessage {
   fileId: ID;
   thumbnailFilePath: string;
   thumbnailFormat: string;
+  exifToolPath?: string;
 }
 
 /** What is needed of a file to generate its thumbnail */
@@ -22,6 +25,8 @@ export type ThumbnailTarget = Pick<
 export interface IThumbnailMessageResponse {
   fileId: ID;
   thumbnailPath: string;
+  ok?: boolean;
+  error?: string;
 }
 
 // TODO: Look into NativeImage operators: https://www.electronjs.org/docs/api/native-image#imageresizeoptions
@@ -39,6 +44,7 @@ for (let i = 0; i < NUM_THUMBNAIL_WORKERS; i++) {
 const MAX_JOBS_PER_WORKER = 4;
 /** How long a worker may take for a single thumbnail, counted from the moment it is handed to the worker */
 const JOB_TIMEOUT = 10000;
+const RAW_JOB_TIMEOUT = 20000;
 
 type Callback = (success: boolean) => void;
 
@@ -71,7 +77,10 @@ function dispatchJobs() {
     const job = jobs.get(id);
     if (job !== undefined) {
       job.worker = worker;
-      job.timer = window.setTimeout(() => finishJob(id, false), JOB_TIMEOUT);
+      const timeoutMs = isRawExtension(path.extname(job.msg.filePath))
+        ? RAW_JOB_TIMEOUT
+        : JOB_TIMEOUT;
+      job.timer = window.setTimeout(() => finishJob(id, false), timeoutMs);
       workerLoad[worker]++;
       workers[worker].postMessage(job.msg);
     }
@@ -124,7 +133,13 @@ export const generateThumbnailUsingWorker = (
     }
 
     jobs.set(file.id, {
-      msg: { filePath: file.absolutePath, thumbnailFilePath, thumbnailFormat, fileId: file.id },
+      msg: {
+        filePath: file.absolutePath,
+        thumbnailFilePath,
+        thumbnailFormat,
+        fileId: file.id,
+        exifToolPath: isRawExtension(path.extname(file.absolutePath)) ? EXIF_TOOL_PATH : undefined,
+      },
       callbacks: [callback],
     });
     if (background) {
@@ -143,11 +158,12 @@ export const useWorkerListener = () => {
   useEffect(() => {
     for (let i = 0; i < workers.length; i++) {
       workers[i].onmessage = (e: { data: IThumbnailMessageResponse }) => {
-        const { fileId } = e.data;
+        const { fileId, ok } = e.data;
+        const success = ok !== false;
 
-        if (!finishJob(fileId, true)) {
+        if (!finishJob(fileId, success)) {
           console.debug(
-            'No callbacks found for fileId after successful thumbnail creation:',
+            'No callbacks found for fileId after thumbnail job:',
             fileId,
             'Might have timed out',
           );

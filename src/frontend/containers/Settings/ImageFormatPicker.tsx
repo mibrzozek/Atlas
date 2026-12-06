@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import React, { ReactNode, useCallback, useState } from 'react';
-import { IMG_EXTENSIONS, IMG_EXTENSIONS_TYPE } from 'src/api/file';
+import { IMG_EXTENSIONS, IMG_EXTENSIONS_TYPE, RAW_EXTENSIONS, isRawExtension } from 'src/api/file';
 import { RendererMessenger } from 'src/ipc/renderer';
 import { Button, Checkbox, IconSet, Toggle } from 'widgets';
 import { useStore } from '../../contexts/StoreContext';
@@ -43,13 +43,25 @@ export const ImageFormatPicker = observer(() => {
     RendererMessenger.reload();
   }, [fileStore, locationStore, newEnabledFileExtensions, removeDisabledImages]);
 
+  const standardExtensions = IMG_EXTENSIONS.filter((ext) => !isRawExtension(ext));
+  const allRawEnabled = RAW_EXTENSIONS.every((ext) => newEnabledFileExtensions.has(ext));
+  const toggleAllRaw = useCallback(() => {
+    const next = new Set(newEnabledFileExtensions);
+    if (allRawEnabled) {
+      RAW_EXTENSIONS.forEach((ext) => next.delete(ext));
+    } else {
+      RAW_EXTENSIONS.forEach((ext) => next.add(ext));
+    }
+    setNewEnabledFileExtensions(next);
+  }, [allRawEnabled, newEnabledFileExtensions]);
+
   // TODO: group extensions by type: JPG+JPEG+JFIF, TIF+TIFF, etc
   return (
     <>
       <fieldset>
         <legend>Image formats to be discovered by Atlas in your Sources</legend>
         <div className="checkbox-set-container">
-          {IMG_EXTENSIONS.map((ext) => (
+          {standardExtensions.map((ext) => (
             <Checkbox
               key={ext}
               checked={newEnabledFileExtensions.has(ext)}
@@ -57,6 +69,27 @@ export const ImageFormatPicker = observer(() => {
             >
               {ext}
               {imageFormatInts[ext] && <> {imageFormatInts[ext]}</>}
+            </Checkbox>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset style={{ marginTop: '0.75rem' }}>
+        <legend>Camera RAW (uses embedded JPEG preview, strictly read-only)</legend>
+        <div style={{ marginBottom: '0.5rem' }}>
+          <Button
+            text={allRawEnabled ? 'Disable all RAW' : 'Enable all RAW'}
+            onClick={toggleAllRaw}
+          />
+        </div>
+        <div className="checkbox-set-container">
+          {RAW_EXTENSIONS.map((ext) => (
+            <Checkbox
+              key={ext}
+              checked={newEnabledFileExtensions.has(ext)}
+              onChange={() => toggleExtension(ext)}
+            >
+              {ext}
             </Checkbox>
           ))}
         </div>

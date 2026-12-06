@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { encodeFilePath } from 'common/fs';
-import { SHARP_DECODABLE } from 'common/sharp-size';
+import { BROWSER_DECODABLE } from 'common/sharp-size';
 import {
   fileNameOfPath,
   foldersOf,
@@ -382,8 +382,10 @@ const ImageList = observer(
  */
 const Preview = observer(({ image, thumbnail }: { image: FileDTO; thumbnail: string }) => {
   const { uiStore } = useStore();
-  // The file itself where the browser can read it; the thumbnail for other formats (TIFF, PSD...)
-  const src = SHARP_DECODABLE.has(image.extension) ? encodeFilePath(image.absolutePath) : thumbnail;
+  // The file itself where the browser can read it; the thumbnail for other formats (TIFF, PSD, RAW...)
+  const src = BROWSER_DECODABLE.has(image.extension)
+    ? encodeFilePath(image.absolutePath)
+    : thumbnail;
   return (
     <PopupWindow windowName="tag-inspector-preview" onClose={() => undefined}>
       <div id="tag-inspector-preview" className={uiStore.theme}>

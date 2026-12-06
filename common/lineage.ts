@@ -8,6 +8,8 @@
  *  3. Exported filename stem fallback (only when unique across origins)
  */
 
+import { isRawExtension } from '../src/api/file';
+
 export type OriginKind = 'film' | 'digital';
 
 export interface XmpLineageMeta {
@@ -68,20 +70,6 @@ export interface LineageGraph {
   byGalleryFileId: ReadonlyMap<string, LineageMatch>;
   bySourceFileId: ReadonlyMap<string, LineageMatch[]>;
 }
-
-const RAW_EXTENSIONS = new Set([
-  'cr2',
-  'cr3',
-  'arw',
-  'nef',
-  'nrw',
-  'raf',
-  'dng',
-  'orf',
-  'rw2',
-  'pef',
-  'srw',
-]);
 
 /** Extracts Lightroom/Adobe XMP lineage fields from the raw latin1 header chunk of an image */
 export function parseXmpLineage(rawChunk: string): XmpLineageMeta {
@@ -198,7 +186,7 @@ export function inferOriginKind(
     return 'film';
   }
   for (const ext of extensions) {
-    if (RAW_EXTENSIONS.has(ext.toLowerCase())) {
+    if (isRawExtension(ext)) {
       return 'digital';
     }
   }

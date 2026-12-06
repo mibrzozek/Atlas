@@ -1,4 +1,6 @@
+import { EXIF_TOOL_PATH } from 'common/ExifIO';
 import { OPAQUE_FORMATS, SharpSize } from 'common/sharp-size';
+import { isRawExtension } from '../../api/file';
 import type {
   ScreensaverImageCancel,
   ScreensaverImageRequest,
@@ -152,6 +154,7 @@ class SharpImages {
         height: size.height,
         encodeAs: OPAQUE_FORMATS.has(image.extension) ? 'image/jpeg' : 'image/webp',
         once: true,
+        exifToolPath: isRawExtension(image.extension) ? EXIF_TOOL_PATH : undefined,
       };
       worker.postMessage(request);
     }
@@ -182,11 +185,18 @@ class SharpImages {
    * The image drawn at the given size, in device pixels, as a bitmap to draw on a canvas (the frames of a
    * video): decoded in a background thread like the others, turned as the camera stored it. Not kept
    */
-  drawBitmap(image: { id: string; absolutePath: string }, size: SharpSize): Promise<ImageBitmap> {
+  drawBitmap(
+    image: { id: string; absolutePath: string; extension?: string },
+    size: SharpSize,
+  ): Promise<ImageBitmap> {
     const requestId = this.nextRequestId++;
     const promise = new Promise<ImageBitmap>((resolve, reject) =>
       this.bitmapJobs.set(requestId, { resolve, reject }),
     );
+    const isRaw =
+      image.extension !== undefined
+        ? isRawExtension(image.extension)
+        : isRawExtension(image.absolutePath.split('.').pop() ?? '');
     const request: ScreensaverImageRequest = {
       type: 'draw',
       requestId,
@@ -195,6 +205,7 @@ class SharpImages {
       width: size.width,
       height: size.height,
       once: true,
+      exifToolPath: isRaw ? EXIF_TOOL_PATH : undefined,
     };
     this.getWorker(image.id).postMessage(request);
     return promise;

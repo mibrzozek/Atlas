@@ -6,7 +6,7 @@ import { getThumbnailPath } from 'common/fs';
 import { promiseAllLimit } from 'common/promise';
 import { DataStorage } from '../../api/data-storage';
 import { OrderDirection } from '../../api/data-storage-search';
-import { FileDTO, IMG_EXTENSIONS, IMG_EXTENSIONS_TYPE } from '../../api/file';
+import { FileDTO, IMG_EXTENSIONS, IMG_EXTENSIONS_TYPE, RAW_EXTENSIONS } from '../../api/file';
 import { ID, generateId } from '../../api/id';
 import { LocationDTO } from '../../api/location';
 import { RendererMessenger } from '../../ipc/renderer';
@@ -62,8 +62,9 @@ class LocationStore {
     } catch (e) {
       // If no preferences found, use defaults
       IMG_EXTENSIONS.forEach((ext) => this.enabledFileExtensions.add(ext));
-      // By default, disable EXR for now (experimental)
+      // By default, disable EXR and Camera RAW (opt-in via Settings -> Image formats)
       this.enabledFileExtensions.delete('exr');
+      RAW_EXTENSIONS.forEach((ext) => this.enabledFileExtensions.delete(ext));
     }
 
     // Get dirs from backend

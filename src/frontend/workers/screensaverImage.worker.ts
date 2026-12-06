@@ -1,4 +1,12 @@
 import fse from 'fs-extra';
+import path from 'path';
+
+import {
+  extractRawPreviewFast,
+  extractRawPreviewWithExifTool,
+  readJpegDimensions,
+} from 'common/raw-preview';
+import { isRawExtension } from '../../api/file';
 
 /**
  * Draws images at exactly the size, in device pixels, they are shown at, for the screensaver and for
@@ -28,6 +36,8 @@ export interface ScreensaverImageRequest {
   encodeAs?: 'image/jpeg' | 'image/webp';
   /** Do not keep its decoded copy for a next request: the gallery asks for an image once */
   once?: boolean;
+  /** Explicit ExifTool binary path from renderer for Tier 2 RAW fallback (avoids __dirname in worker) */
+  exifToolPath?: string;
 }
 
 export interface ScreensaverImageForget {
@@ -114,6 +124,11 @@ async function decodeJpeg(
   try {
     // The size is only a hint, and it is about the image as stored: ask for the longest side both ways
     const side = Math.ceil(Math.max(width, height) * MASTER_HEADROOM);
+    // Avoid double-decoding when the embedded/source JPEG is already smaller than requested (e.g. Sony ARW 1616px preview)
+    const dims = readJpegDimensions(buffer);
+    if (dims !== undefined && Math.max(dims.width, dims.height) <= side) {
+      return { bitmap: await decode(), isFullSize: true };
+    }
     const reduced = await decode({ desiredWidth: side, desiredHeight: side });
     if (reduced.width >= width && reduced.height >= height) {
       return { bitmap: reduced, isFullSize: false };
@@ -149,38 +164,64 @@ async function reduce(master: Master, width: number, height: number): Promise<Ma
   }
 }
 
-async function loadMaster(filePath: string, width: number, height: number): Promise<Master> {
-  const buffer = await fse.readFile(filePath);
+async function loadMaster(
+  filePath: string,
+  width: number,
+  height: number,
+  exifToolPath?: string,
+): Promise<Master> {
+  let buffer: Uint8Array;
+  if (isRawExtension(path.extname(filePath))) {
+    let preview = await extractRawPreviewFast(filePath);
+    if (preview === undefined && exifToolPath !== undefined) {
+      preview = await extractRawPreviewWithExifTool(filePath, exifToolPath);
+    }
+    if (preview === undefined) {
+      throw new Error('RAW file has no extractable embedded preview');
+    }
+    buffer = preview;
+  } else {
+    buffer = await fse.readFile(filePath);
+  }
   const master = (await decodeJpeg(buffer, width, height)) ?? (await decodeCompletely(buffer));
   return reduce(master, width, height);
 }
 
 async function draw(request: ScreensaverImageRequest): Promise<OffscreenCanvas> {
-  const { id, src, fallbackSrc, width, height } = request;
+  const { id, src, fallbackSrc, width, height, exifToolPath } = request;
   let master = masters.get(id);
   const isLargeEnough = (m: Master) =>
     m.isFullSize || (m.bitmap.width >= width && m.bitmap.height >= height);
   if (master === undefined || !isLargeEnough(master)) {
     forget(id);
     try {
-      master = await loadMaster(src, width, height);
+      master = await loadMaster(src, width, height, exifToolPath);
     } catch (e) {
       if (fallbackSrc === undefined || fallbackSrc === src) {
         throw e;
       }
-      master = await loadMaster(fallbackSrc, width, height);
+      master = await loadMaster(fallbackSrc, width, height, exifToolPath);
     }
   }
   touch(id, master);
 
-  const canvas = new OffscreenCanvas(width, height);
+  // Never allocate a massive upscaled OffscreenCanvas when the source/embedded preview is smaller than requested
+  let drawWidth = width;
+  let drawHeight = height;
+  if (master.isFullSize && (master.bitmap.width < width || master.bitmap.height < height)) {
+    const downScale = Math.min(1, master.bitmap.width / width, master.bitmap.height / height);
+    drawWidth = Math.max(1, Math.round(width * downScale));
+    drawHeight = Math.max(1, Math.round(height * downScale));
+  }
+
+  const canvas = new OffscreenCanvas(drawWidth, drawHeight);
   const ctx = canvas.getContext('2d');
   if (ctx === null) {
     throw new Error('No canvas context');
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(master.bitmap, 0, 0, width, height);
+  ctx.drawImage(master.bitmap, 0, 0, drawWidth, drawHeight);
   return canvas;
 }
 

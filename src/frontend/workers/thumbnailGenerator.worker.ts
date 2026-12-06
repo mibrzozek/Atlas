@@ -2,10 +2,30 @@ import fse from 'fs-extra';
 import path from 'path';
 
 import { thumbnailFormat, thumbnailMaxSize } from 'common/config';
+import { extractRawPreviewFast, extractRawPreviewWithExifTool } from 'common/raw-preview';
+import { isRawExtension } from '../../api/file';
 import { IThumbnailMessage, IThumbnailMessageResponse } from '../image/ThumbnailGeneration';
 import TifLoader from '../image/TifLoader';
 
 const tifLoader = new TifLoader();
+let exifToolFallbackBusy = false;
+const exifToolFallbackQueue: Array<() => void> = [];
+
+async function runSerializedExifToolFallback(
+  filePath: string,
+  exifToolPath: string,
+): Promise<Uint8Array | undefined> {
+  if (exifToolFallbackBusy) {
+    await new Promise<void>((resolve) => exifToolFallbackQueue.push(resolve));
+  }
+  exifToolFallbackBusy = true;
+  try {
+    return await extractRawPreviewWithExifTool(filePath, exifToolPath);
+  } finally {
+    exifToolFallbackBusy = false;
+    exifToolFallbackQueue.shift()?.();
+  }
+}
 
 // Not part of the TypeScript lib yet
 declare const ImageDecoder: any;
@@ -94,8 +114,23 @@ async function drawFullyDecodedThumbnail(buffer: Uint8Array): Promise<OffscreenC
 }
 
 // TODO: Merge this with the generateThumbnail func from frontend/image/utils.ts, it's duplicate code
-const generateThumbnailData = async (filePath: string): Promise<ArrayBuffer | null> => {
-  const inputBuffer = await fse.readFile(filePath);
+const generateThumbnailData = async (
+  filePath: string,
+  exifToolPath?: string,
+): Promise<ArrayBuffer | null> => {
+  let inputBuffer: Uint8Array;
+  if (isRawExtension(path.extname(filePath))) {
+    let preview = await extractRawPreviewFast(filePath);
+    if (preview === undefined && exifToolPath !== undefined) {
+      preview = await runSerializedExifToolFallback(filePath, exifToolPath);
+    }
+    if (preview === undefined) {
+      return null;
+    }
+    inputBuffer = preview;
+  } else {
+    inputBuffer = await fse.readFile(filePath);
+  }
   const canvas =
     (await drawJpegThumbnail(inputBuffer)) ??
     (await drawTiffThumbnail(inputBuffer)) ??
@@ -107,7 +142,11 @@ const generateThumbnailData = async (filePath: string): Promise<ArrayBuffer | nu
   return thumbBlob.arrayBuffer();
 };
 
-const generateAndStoreThumbnail = async (filePath: string, thumbnailFilePath: string) => {
+const generateAndStoreThumbnail = async (
+  filePath: string,
+  thumbnailFilePath: string,
+  exifToolPath?: string,
+) => {
   // Never write over the image itself: small images are their own thumbnail
   if (path.resolve(filePath).toLowerCase() === path.resolve(thumbnailFilePath).toLowerCase()) {
     return filePath;
@@ -119,7 +158,7 @@ const generateAndStoreThumbnail = async (filePath: string, thumbnailFilePath: st
     return thumbnailFilePath;
   }
 
-  const thumbnailData = await generateThumbnailData(filePath);
+  const thumbnailData = await generateThumbnailData(filePath, exifToolPath);
   if (thumbnailData) {
     await fse.outputFile(thumbnailFilePath, Buffer.from(thumbnailData));
     return thumbnailFilePath;
@@ -140,15 +179,22 @@ const MAX_PARALLEL_THUMBNAILS = 4; // Related to amount of workers. Currently 4 
 let curParallelThumbnails = 0;
 
 async function processMessage(data: IThumbnailMessage) {
-  const { filePath, thumbnailFilePath, fileId } = data;
+  const { filePath, thumbnailFilePath, fileId, exifToolPath } = data;
   try {
     // console.log('Processing thumbnail message', { data, curParallelThumbnails, queue });
     if (curParallelThumbnails < MAX_PARALLEL_THUMBNAILS) {
       curParallelThumbnails++;
-      const thumbnailPath = await generateAndStoreThumbnail(filePath, thumbnailFilePath);
+      const thumbnailPath = await generateAndStoreThumbnail(
+        filePath,
+        thumbnailFilePath,
+        exifToolPath,
+      );
+      const ok = thumbnailPath.length > 0;
       const response: IThumbnailMessageResponse = {
         fileId,
-        thumbnailPath: thumbnailPath || filePath,
+        thumbnailPath: ok ? thumbnailPath : filePath,
+        ok,
+        ...(ok ? undefined : { error: 'Could not extract thumbnail' }),
       };
       ctx.postMessage(response);
       curParallelThumbnails--;
@@ -158,8 +204,12 @@ async function processMessage(data: IThumbnailMessage) {
   } catch (err) {
     curParallelThumbnails--;
     console.error('Could not generate image thumbnail', data.filePath, err);
-    // If an error occurs, just load the real file
-    ctx.postMessage({ fileId, thumbnailPath: filePath });
+    ctx.postMessage({
+      fileId,
+      thumbnailPath: filePath,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
   if (curParallelThumbnails < MAX_PARALLEL_THUMBNAILS && queue.length > 0) {
     processMessage(queue.shift()!); // "pop" from the queue. First elements are at the start, so shift em

@@ -4,7 +4,9 @@ import path from 'path';
 import { borderInsets, cropOf, photoRectOf } from 'common/crop';
 import { fileNameOf, writeNewFile } from 'common/export';
 import { encodeFilePath } from 'common/fs';
-import { SHARP_DECODABLE } from 'common/sharp-size';
+import { BROWSER_DECODABLE } from 'common/sharp-size';
+import { isRawExtension } from '../../../api/file';
+import { sharpImages } from '../../image/SharpImages';
 import { boundsOf, overlaps, Rect, textInk, WorkspaceItem } from 'common/workspace';
 import { AppToaster } from '../../components/Toaster';
 import { ClientWorkspace } from '../../entities/Workspace';
@@ -64,10 +66,22 @@ function pictureScale(
 /** The image of a file, decoded as it is shown (turned by its Exif orientation, as an <img> is) */
 export async function loadImage(source: WorkspaceImageSource): Promise<HTMLImageElement> {
   const image = new Image();
-  // The file itself where the browser can read it; the thumbnail for other formats (TIFF, PSD...)
-  image.src = SHARP_DECODABLE.has(source.file.extension)
-    ? encodeFilePath(source.file.absolutePath)
-    : source.src;
+  // The file itself where the browser can read it; embedded full preview for RAWs; thumbnail for others (TIFF, PSD...)
+  if (BROWSER_DECODABLE.has(source.file.extension)) {
+    image.src = encodeFilePath(source.file.absolutePath);
+  } else if (isRawExtension(source.file.extension)) {
+    try {
+      const { promise } = sharpImages.request(source.file, {
+        width: source.file.width,
+        height: source.file.height,
+      });
+      image.src = await promise;
+    } catch {
+      image.src = source.src;
+    }
+  } else {
+    image.src = source.src;
+  }
   await image.decode();
   return image;
 }
