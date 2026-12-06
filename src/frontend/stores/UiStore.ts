@@ -263,6 +263,8 @@ class UiStore {
   @observable searchMatchAny = false;
   @observable method: ViewMethod = ViewMethod.Grid;
   @observable isSlideMode: boolean = false;
+  @observable isLineageOpen: boolean = false;
+  @observable lineageFocus: { type: 'source' | 'gallery'; id: string } | undefined = undefined;
   @observable isFullScreen: boolean = false;
   @observable outlinerWidth: number = UiStore.MIN_OUTLINER_WIDTH;
   @observable inspectorWidth: number = UiStore.MIN_INSPECTOR_WIDTH;
@@ -585,6 +587,7 @@ class UiStore {
     this.rootStore.workspaceStore.prepareImages(workspace);
     this.closedWorkspaceTabIds.remove(workspace.id);
     this.activeWorkspaceId = workspace.id;
+    this.isLineageOpen = false;
   }
 
   @action.bound askToDeleteWorkspace(workspace: ClientWorkspace): void {
@@ -626,6 +629,31 @@ class UiStore {
 
   @action.bound openLibrary(): void {
     this.activeWorkspaceId = undefined;
+    this.isLineageOpen = false;
+  }
+
+  @action.bound openLineage(focus?: { type: 'source' | 'gallery'; id: string }): void {
+    this.activeWorkspaceId = undefined;
+    this.isLineageOpen = true;
+    if (focus !== undefined) {
+      this.lineageFocus = focus;
+    }
+    const { lineageStore } = this.rootStore;
+    if (!lineageStore.hasScanned && !lineageStore.isScanning) {
+      void lineageStore.scan();
+    }
+  }
+
+  @action.bound closeLineage(): void {
+    this.isLineageOpen = false;
+  }
+
+  @action.bound toggleLineage(): void {
+    if (this.isLineageOpen) {
+      this.closeLineage();
+    } else {
+      this.openLineage();
+    }
   }
 
   /**
@@ -876,6 +904,7 @@ class UiStore {
     try {
       const homeTag = await this.rootStore.tagStore.getOrCreateHomeTag();
       runInAction(() => {
+        this.isLineageOpen = false;
         this.outlinerCollapseRequest += 1;
         this.replaceSearchCriteria(new ClientTagSearchCriteria('tags', homeTag.id));
       });

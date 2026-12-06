@@ -14,7 +14,9 @@ import { RendererMessenger } from 'src/ipc/renderer';
 import SearchStore from './SearchStore';
 import CollectionStore from './CollectionStore';
 import WorkspaceStore from './WorkspaceStore';
+import LineageStore from './LineageStore';
 import { WorkspaceDatabase } from '../../backend/workspace-db';
+import { LineageDatabase } from '../../backend/lineage-db';
 
 // This will throw exceptions whenever we try to modify the state directly without an action
 // Actions will batch state modifications -> better for performance
@@ -42,6 +44,7 @@ class RootStore {
   readonly searchStore: SearchStore;
   readonly collectionStore: CollectionStore;
   readonly workspaceStore: WorkspaceStore;
+  readonly lineageStore: LineageStore;
   readonly exifTool: ExifIO;
   readonly imageLoader: ImageLoader;
   readonly getWindowTitle: () => string;
@@ -58,6 +61,7 @@ class RootStore {
     this.searchStore = new SearchStore(backend, this);
     this.collectionStore = new CollectionStore(backend, this);
     this.workspaceStore = new WorkspaceStore(backend, new WorkspaceDatabase(), this);
+    this.lineageStore = new LineageStore(new LineageDatabase(), this);
     this.#backend = backend;
     this.#backup = backup;
     this.exifTool = new ExifIO(localStorage.getItem('hierarchical-separator') || undefined);

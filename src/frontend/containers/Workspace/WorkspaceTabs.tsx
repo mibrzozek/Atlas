@@ -31,7 +31,7 @@ const WorkspaceTabs = observer(() => {
       <button
         role="tab"
         className="workspace-tab workspace-tab-library"
-        aria-selected={active === undefined}
+        aria-selected={active === undefined && !uiStore.isLineageOpen}
         onClick={uiStore.openLibrary}
         data-tooltip="Your images"
       >

@@ -18,6 +18,7 @@ import { useAction } from 'src/frontend/hooks/mobx';
 import useIsWindowMaximized from 'src/frontend/hooks/useIsWindowMaximized';
 import { ManyOpenExternal } from 'src/frontend/components/WarningAlert';
 import WorkspaceView from '../Workspace/WorkspaceView';
+import LineageView from '../Lineage/LineageView';
 
 /** The timing of the start's animations, for `startup.scss` */
 const STARTUP_STYLE = startupStyle() as React.CSSProperties;
@@ -43,6 +44,7 @@ const ContentView = observer(() => {
       <StartupIntro />
       {/* Over the Library, which stays as it is underneath */}
       {workspace !== undefined && <WorkspaceView key={workspace.id} workspace={workspace} />}
+      {uiStore.isLineageOpen && <LineageView />}
     </div>
   );
 });

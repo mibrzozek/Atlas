@@ -17,7 +17,8 @@ const Main = () => {
   const data = useRef(observable({ source: undefined, target: undefined }));
   // The bar above the gallery can be hidden from the top bar. Not while one image is open:
   // that is where the button to go back is
-  const isToolbarShown = uiStore.isSearchBarVisible || uiStore.isSlideMode;
+  const isToolbarShown =
+    !uiStore.isLineageOpen && (uiStore.isSearchBarVisible || uiStore.isSlideMode);
 
   useEffect(() => {
     const handleDragEnd = action((event: DragEvent) => {
@@ -45,7 +46,11 @@ const Main = () => {
 
   const handleShortcuts = useAction((e: React.KeyboardEvent) => {
     // These act on the images selected in the Library, which is not the one in front
-    if ((e.target as HTMLElement).matches('input') || uiStore.activeWorkspace !== undefined) {
+    if (
+      (e.target as HTMLElement).matches('input') ||
+      uiStore.activeWorkspace !== undefined ||
+      uiStore.isLineageOpen
+    ) {
       return;
     }
     const combo = getKeyCombo(e.nativeEvent);

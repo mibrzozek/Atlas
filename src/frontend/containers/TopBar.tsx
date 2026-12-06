@@ -45,6 +45,28 @@ const TopBar = observer(() => {
           onClick={uiStore.openTagManager}
           pressed={uiStore.isTagManagerOpen}
         />
+        <ToolbarButton
+          icon={
+            <span className="custom-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <circle cx="3" cy="4" r="1.75" stroke="currentColor" strokeWidth="1.4" />
+                <circle cx="3" cy="12" r="1.75" stroke="currentColor" strokeWidth="1.4" />
+                <circle cx="13" cy="4" r="1.75" stroke="currentColor" strokeWidth="1.4" />
+                <circle cx="13" cy="12" r="1.75" stroke="currentColor" strokeWidth="1.4" />
+                <path
+                  d="M4.75 4C8 4 8 12 11.25 12M4.75 4H11.25M4.75 12C8 12 8 4 11.25 4"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+          }
+          text="Lineage"
+          tooltip="Trace film rolls & digital shoots to exported galleries"
+          onClick={uiStore.toggleLineage}
+          pressed={uiStore.isLineageOpen}
+        />
 
         <WorkspaceTabs />
 

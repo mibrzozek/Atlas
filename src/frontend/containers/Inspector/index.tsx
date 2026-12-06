@@ -42,18 +42,123 @@ const Inspector = observer(() => {
       </section>
       {/* Modifying state in preview window is not supported (not in sync updated in main window) */}
       {!IS_PREVIEW_WINDOW && (
-        <section>
-          <header>
-            <h2>Tags</h2>
-          </header>
-          <FileTags file={first} />
-        </section>
+        <>
+          <LineageInspectorSection fileId={first.id} />
+          <section>
+            <header>
+              <h2>Tags</h2>
+            </header>
+            <FileTags file={first} />
+          </section>
+        </>
       )}
     </aside>
   );
 });
 
 export default Inspector;
+
+const LineageInspectorSection = observer(({ fileId }: { fileId: string }) => {
+  const { lineageStore, uiStore } = useStore();
+  const sourceMatch = lineageStore.sourceMatchFor(fileId);
+  const galleryMatches = lineageStore.galleryMatchesFor(fileId);
+
+  const sourceFolder =
+    sourceMatch !== undefined
+      ? lineageStore.getSourceFolder(sourceMatch.sourceFolderId)
+      : undefined;
+
+  return (
+    <section>
+      <header>
+        <h2>Lineage</h2>
+      </header>
+      <div className="inspector-lineage">
+        {!lineageStore.hasScanned ? (
+          <div className="inspector-lineage-actions">
+            <button
+              type="button"
+              className="inspector-lineage-btn"
+              disabled={lineageStore.isScanning}
+              onClick={() => void lineageStore.scan()}
+            >
+              {lineageStore.isScanning ? 'Scanning lineage…' : 'Scan lineage'}
+            </button>
+          </div>
+        ) : sourceMatch !== undefined && sourceFolder !== undefined ? (
+          <div
+            className={`inspector-lineage-card ${
+              sourceFolder.kind === 'digital' ? 'is-digital' : ''
+            }`}
+          >
+            <span className="inspector-lineage-folder">{sourceFolder.name}</span>
+            <span className="inspector-lineage-file">{sourceMatch.sourceFile.name}</span>
+            <div className="inspector-lineage-actions">
+              <button
+                type="button"
+                className="inspector-lineage-btn"
+                onClick={() =>
+                  lineageStore.openFolderInLibrary(
+                    sourceFolder.folderPath,
+                    sourceMatch.sourceFile.id,
+                  )
+                }
+              >
+                Open Source →
+              </button>
+              <button
+                type="button"
+                className="inspector-lineage-btn"
+                onClick={() => uiStore.openLineage({ type: 'source', id: sourceFolder.id })}
+              >
+                Show in Graph
+              </button>
+            </div>
+          </div>
+        ) : galleryMatches.length > 0 ? (
+          <div className="inspector-lineage-card">
+            <span className="inspector-lineage-folder">
+              Exported to {galleryMatches.length}{' '}
+              {galleryMatches.length === 1 ? 'gallery' : 'galleries'}
+            </span>
+            <div className="inspector-lineage-actions">
+              {galleryMatches.map((m) => {
+                const gal = lineageStore.getGalleryFolder(m.galleryFolderId);
+                if (gal === undefined) {
+                  return null;
+                }
+                return (
+                  <button
+                    key={m.galleryFile.id}
+                    type="button"
+                    className="inspector-lineage-btn"
+                    title={m.galleryFile.name}
+                    onClick={() =>
+                      lineageStore.openFolderInLibrary(gal.folderPath, m.galleryFile.id)
+                    }
+                  >
+                    {gal.name} →
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="inspector-lineage-btn"
+                onClick={() =>
+                  uiStore.openLineage({ type: 'source', id: galleryMatches[0].sourceFolderId })
+                }
+              >
+                Show in Graph
+              </button>
+            </div>
+          </div>
+        ) : (
+          <span className="inspector-lineage-muted">No linked source roll or gallery export</span>
+        )}
+      </div>
+    </section>
+  );
+});
 
 const Placeholder = () => {
   return (
