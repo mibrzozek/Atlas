@@ -53,9 +53,9 @@ export const MenuButton = ({
 
   const handleClick = (e: React.MouseEvent) => {
     const menuItem = (e.target as HTMLElement).closest('[role^="menuitem"]') as HTMLElement | null;
-    // Don't close when using a slider or a field inside the menu
-    const isInput = (e.target as HTMLElement).tagName === 'INPUT';
-    if (menuItem !== null && !isInput && !staysOpen) {
+    // Don't close when using slider
+    const isSlider = (e.target as HTMLInputElement).type === 'range';
+    if (menuItem !== null && !isSlider && !staysOpen) {
       setIsOpen(false);
     }
   };

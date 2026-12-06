@@ -136,6 +136,7 @@ function createWindow() {
       'help-center': 'Help Center',
       about: 'About',
       'tag-inspector': 'Inspect tag',
+      'lineage-settings': 'Lineage settings',
     };
 
     // The tag inspector and its preview are placed where the page asks (`inspectorPlace`, `previewPlace`)

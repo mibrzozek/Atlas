@@ -9,8 +9,10 @@ import {
   LineageMatch,
   mediumName,
 } from 'common/lineage';
+import { IconSet } from 'widgets';
 import { useStore } from '../../contexts/StoreContext';
-import { LineageSettings, OriginPicker } from './LineageMenus';
+import LineageSettings from './LineageSettings';
+import OriginPicker from './OriginPicker';
 
 type ScopeFilter = 'linked' | 'latest' | 'all';
 
@@ -109,7 +111,7 @@ const LineageView = observer(() => {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
 
-    const shownSources = graph.sources.filter((s) => isOriginShown(shownOrigins, s.id));
+    const shownSources = graph.sources.filter((s) => isOriginShown(shownOrigins, s.locationId));
     const shownSourceIds = new Set(shownSources.map((s) => s.id));
     const shownEdges = graph.edges.filter((e) => shownSourceIds.has(e.sourceFolderId));
     const reachedGalleryIds = new Set(shownEdges.map((e) => e.galleryFolderId));
@@ -401,9 +403,18 @@ const LineageView = observer(() => {
             </button>
           )}
 
-          <LineageSettings />
+          <button
+            type="button"
+            className="lineage-btn btn-icon"
+            onClick={uiStore.openLineageSettings}
+            aria-label="Lineage settings"
+            data-tooltip="How Lineage works, exporting for it, and its Sources"
+          >
+            {IconSet.WRENCH}
+          </button>
         </div>
       </header>
+      <LineageSettings />
 
       {isScanning && (
         <div className="lineage-progress-track">
@@ -462,7 +473,7 @@ const LineageView = observer(() => {
                 one you export into as a gallery.
               </p>
             </div>
-          ) : graph.sources.every((s) => !isOriginShown(shownOrigins, s.id)) ? (
+          ) : graph.sources.every((s) => !isOriginShown(shownOrigins, s.locationId)) ? (
             <div className="lineage-empty">
               <div className="lineage-empty-title">No origins chosen</div>
               <p className="lineage-empty-sub">

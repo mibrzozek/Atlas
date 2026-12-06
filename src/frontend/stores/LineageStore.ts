@@ -17,6 +17,7 @@ import {
   XmpLineageMeta,
 } from 'common/lineage';
 import { LineageCacheRow, LineageDatabase } from '../../backend/lineage-db';
+import { ClientLocation } from '../entities/Location';
 import { ClientStringSearchCriteria } from '../entities/SearchCriteria';
 import RootStore from './RootStore';
 
@@ -24,7 +25,7 @@ export type LocationLineageRole = 'origin' | 'gallery' | 'off';
 
 const ROLES_STORAGE_KEY = 'atlas-lineage-roles-v1';
 const MEDIUMS_STORAGE_KEY = 'atlas-lineage-mediums-v1';
-const SHOWN_STORAGE_KEY = 'atlas-lineage-shown-v1';
+const SHOWN_STORAGE_KEY = 'atlas-lineage-shown-v2';
 const XMP_HEADER_BYTES = 128 * 1024;
 const SCAN_CONCURRENCY = 16;
 
@@ -83,7 +84,7 @@ class LineageStore {
   readonly mediums = observable.map<string, Medium>();
   /** The mediums the user named, besides film and digital */
   @observable.ref ownMediums: readonly Medium[] = [];
-  /** Which origins the graph shows, with the galleries they lead to */
+  /** Which origin Sources the graph shows, with the galleries they lead to */
   @observable.ref shownOrigins: OriginChoice = 'all';
 
   @observable.ref graph: LineageGraph = EMPTY_GRAPH;
@@ -154,13 +155,19 @@ class LineageStore {
     this.persistMediums();
   }
 
-  /** A medium of the user's own, given to that Source; nothing happens for an empty or a taken name */
-  @action.bound addMedium(locationId: string, name: string): void {
+  /** A medium of the user's own, besides film and digital; nothing happens for an empty or a taken name */
+  @action.bound addMedium(name: string): void {
     const medium = newMedium(name, this.ownMediums);
     if (medium !== undefined) {
       this.ownMediums = [...this.ownMediums, medium];
-      this.setMedium(locationId, medium);
+      this.persistMediums();
     }
+  }
+
+  /** A Source with unedited files, made on film, digital or a medium of the user's own */
+  @action.bound addOrigin(locationId: string, medium: Medium): void {
+    this.setMedium(locationId, medium);
+    this.setLocationRole(locationId, 'origin');
   }
 
   @action.bound showOrigins(choice: OriginChoice): void {
@@ -168,15 +175,9 @@ class LineageStore {
     remember(SHOWN_STORAGE_KEY, choice === 'all' ? 'all' : [...choice]);
   }
 
-  /** One origin shown or hidden; the others stay as they are */
-  @action.bound toggleShownOrigin(id: string): void {
-    this.showOrigins(
-      toggleOrigin(
-        this.shownOrigins,
-        id,
-        this.graph.sources.map((s) => s.id),
-      ),
-    );
+  /** One origin Source shown or hidden; the others stay as they are */
+  @action.bound toggleShownOrigin(locationId: string): void {
+    this.showOrigins(toggleOrigin(this.shownOrigins, locationId, this.originLocationIds));
   }
 
   /** Auto-assigns sensible default roles to any Atlas Location that hasn't been configured yet */
@@ -211,16 +212,26 @@ class LineageStore {
     return this.roles.get(locationId) ?? 'off';
   }
 
+  /** The Sources with unedited files: scans, a folder per roll, or shoots */
+  @computed get originLocations(): ClientLocation[] {
+    return this.rootStore.locationStore.locationList.filter(
+      (loc) => this.roleOf(loc.id) === 'origin',
+    );
+  }
+
+  /** The Sources edits are exported into */
+  @computed get galleryLocations(): ClientLocation[] {
+    return this.rootStore.locationStore.locationList.filter(
+      (loc) => this.roleOf(loc.id) === 'gallery',
+    );
+  }
+
   @computed get originLocationIds(): string[] {
-    return this.rootStore.locationStore.locationList
-      .filter((loc) => this.roleOf(loc.id) === 'origin')
-      .map((loc) => loc.id);
+    return this.originLocations.map((loc) => loc.id);
   }
 
   @computed get galleryLocationIds(): string[] {
-    return this.rootStore.locationStore.locationList
-      .filter((loc) => this.roleOf(loc.id) === 'gallery')
-      .map((loc) => loc.id);
+    return this.galleryLocations.map((loc) => loc.id);
   }
 
   /** Instant lookup for Inspector: if `fileId` is a gallery export, returns its matched source roll */

@@ -264,6 +264,7 @@ class UiStore {
   @observable method: ViewMethod = ViewMethod.Grid;
   @observable isSlideMode: boolean = false;
   @observable isLineageOpen: boolean = false;
+  @observable isLineageSettingsOpen: boolean = false;
   @observable lineageFocus: { type: 'source' | 'gallery'; id: string } | undefined = undefined;
   @observable isFullScreen: boolean = false;
   @observable outlinerWidth: number = UiStore.MIN_OUTLINER_WIDTH;
@@ -646,6 +647,15 @@ class UiStore {
 
   @action.bound closeLineage(): void {
     this.isLineageOpen = false;
+    this.isLineageSettingsOpen = false;
+  }
+
+  @action.bound openLineageSettings(): void {
+    this.isLineageSettingsOpen = true;
+  }
+
+  @action.bound closeLineageSettings(): void {
+    this.isLineageSettingsOpen = false;
   }
 
   @action.bound toggleLineage(): void {

@@ -96,18 +96,9 @@
   }
 }
 
-// The origins picker and the wrench: menu buttons the size of the bar's other controls
-.lineage-topbar .toolbar-button {
-  min-height: 1.75rem;
-  min-width: 1.75rem;
-  padding: 0 0.5rem;
-  border-radius: 0.25rem;
-  font-size: 0.75rem;
-  white-space: nowrap;
-
-  &[aria-expanded='true'] {
-    background: var(--hover-color-alt);
-  }
+.lineage-btn.btn-icon {
+  width: 1.75rem;
+  padding: 0;
 
   .custom-icon {
     width: 0.875rem;
@@ -115,27 +106,27 @@
   }
 }
 
-#lineage-settings {
-  padding: 0;
-
-  // Only the wrench shows; its name stays for screen readers
-  .btn-content-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(1px, 1px, 1px, 1px);
-    white-space: nowrap;
-  }
-}
-
-// The chosen origins read like a field's value, the chevron after them
+// The origins picker reads as a field: what is chosen, then the chevron
 #lineage-origins {
-  align-self: center;
   flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 9rem;
   max-width: 16rem;
+  height: 1.75rem;
+  padding: 0 0.5rem 0 0.625rem;
+  border: 0.0625rem solid var(--border-color);
+  border-radius: 0.25rem;
+  background: var(--input-color);
+  font-size: 0.75rem;
   font-weight: normal;
   color: var(--text-color);
+  white-space: nowrap;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    background: var(--input-color-hover);
+  }
 
   .btn-content-text {
     overflow: hidden;
@@ -150,7 +141,104 @@
 }
 
 #lineage-origins-menu {
+  min-width: 12rem;
   max-height: min(28rem, 70vh);
+}
+
+// The settings window: the layout of Settings, with text set for reading
+#lineage-settings {
+  height: 100%;
+  background-color: var(--background-color);
+
+  h3 {
+    margin: 1.5rem 0 0.5rem;
+  }
+
+  .lineage-settings-rows > h3:first-child {
+    margin-top: 0.5rem;
+  }
+}
+
+.lineage-settings-text {
+  max-width: 38rem;
+  line-height: 1.5;
+
+  p {
+    margin: 0 0 0.75rem;
+  }
+
+  ol,
+  ul {
+    margin: 0 0 0.75rem;
+    padding-left: 1.25rem;
+  }
+
+  li + li {
+    margin-top: 0.25rem;
+  }
+
+  code {
+    padding: 0 0.25rem;
+    border-radius: 0.25rem;
+    background: var(--input-color);
+  }
+}
+
+.lineage-settings-hint {
+  margin: 0 0 0.75rem;
+  color: var(--text-color-muted);
+}
+
+// A Source per row: its name, what it was made on, then its button at the end
+.lineage-settings-rows {
+  display: grid;
+  grid-template-columns: 12rem auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: 0.5rem 1rem;
+
+  select {
+    width: 12rem;
+  }
+
+  > button,
+  > .lineage-choices {
+    justify-self: start;
+  }
+
+  > h3,
+  > .lineage-settings-hint {
+    grid-column: 1 / -1;
+  }
+
+  > .lineage-settings-hint {
+    margin-bottom: 0.25rem;
+  }
+}
+
+.lineage-settings-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-color-strong);
+}
+
+.lineage-settings-medium,
+.lineage-settings-read {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+
+  .input {
+    box-sizing: border-box;
+    width: 12rem;
+    height: 1.75rem;
+    padding: 0 0.5rem;
+  }
+
+  .lineage-settings-hint {
+    margin: 0;
+  }
 }
 
 .lineage-progress-track {

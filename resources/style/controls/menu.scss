@@ -102,16 +102,6 @@ a[role='menuitem'] {
   justify-content: flex-end;
 }
 
-[role='menuitemtext'] {
-  padding-right: 0.25rem;
-
-  .input {
-    flex: 1 0 9rem;
-    height: 1.5rem;
-    padding: 0 0.375rem;
-  }
-}
-
 [role='menuitemslider'] {
   flex-direction: column;
   justify-content: space-between;

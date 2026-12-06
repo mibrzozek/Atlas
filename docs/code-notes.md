@@ -525,12 +525,16 @@ Probe pitfalls that cost time:
   (`NodeSurface`), and leaving one lets go only after `HOVER_LINGER`: between two rows the whole graph used
   to flash back to full brightness for a frame.
 - Lineage has no close button (Esc or the toolbar's Lineage button close it). Beside the title, the origins
-  picker (`OriginPicker` in `LineageMenus.tsx`) chooses which rolls and shoots are drawn, with only the
-  galleries they lead to; the wrench (`LineageSettings`) holds Read again and, per Source, its role and, for
-  an origin, its **medium** (film, digital or one the user names; "tag" is taken by the tags). A medium is
-  chosen per Source and overrides what the folder names suggest (`LineageStore.mediumOf`). Roles, mediums
-  and the chosen origins are remembered in localStorage; the rules (`newMedium`, `toggleOrigin`) are in
-  `common/lineage.ts`. `MenuTextItem` is a field inside a menu: Enter hands its text over.
+  picker (`OriginPicker.tsx`) chooses which origin Sources are drawn (`shownOrigins` holds location ids),
+  with only the galleries they lead to. The wrench opens Lineage's own settings window
+  (`LineageSettings.tsx`, a `PopupWindow` named `lineage-settings`, listed in `WINDOW_TITLES` in `main.ts`)
+  with the layout of Settings (`components/Tabs.tsx`, shared): How it works, Exporting (the export setting
+  that keeps the trail in Lightroom, Photoshop, Capture One, darktable, Apple Photos) and Sources (origins
+  with their **medium**, galleries, own mediums, Read again). "Medium" because "tag" is taken by the tags.
+  A medium is chosen per Source and overrides what the folder names suggest (`LineageStore.mediumOf`).
+  Roles, mediums and the chosen origins are remembered in localStorage; the rules (`newMedium`,
+  `toggleOrigin`) are in `common/lineage.ts`. A hidden popup paints nothing in the hidden copy: to see it,
+  copy its `body.innerHTML` into the main page for the screenshot, and close it before a reload.
 - The viewer (one image open) keeps the search bar in its toolbar; searching from there goes back to the
   gallery with the results.
 - Dragging in the lists of the side panel (`Outliner/TreeItemDnD.ts`): one shared line that glides between
