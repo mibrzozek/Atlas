@@ -54,7 +54,7 @@ jobs:
           - os: windows-latest
             platform: --win
           # Apple Silicon; it builds the Intel version as well
-          - os: macos-14
+          - os: macos-15
             platform: --mac
           - os: ubuntu-22.04
             platform: --linux
