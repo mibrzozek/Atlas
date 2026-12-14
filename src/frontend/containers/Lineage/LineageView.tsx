@@ -310,9 +310,10 @@ const LineageView = observer(() => {
       const matches = edges.flatMap((e) => e.matches);
       return {
         title: node.name,
-        subtitle: `${matches.length} of ${node.totalFiles} frames exported, to ${edges.length} ${
-          edges.length === 1 ? 'gallery' : 'galleries'
-        }`,
+        // A frame can be exported more than once: frames and exports are counted apart
+        subtitle: `${node.linkedFiles} of ${node.totalFiles} frames exported, ${matches.length} ${
+          matches.length === 1 ? 'photo' : 'photos'
+        } in ${edges.length} ${edges.length === 1 ? 'gallery' : 'galleries'}`,
         sourceNode: node,
         matches,
       };
