@@ -41,6 +41,8 @@ Atlas is a fork of [Allusion](https://github.com/allusion-app/Allusion) by the
 - **How it works** and how to keep the trail when exporting from Lightroom, Photoshop, Capture One,
   darktable or Apple Photos, under the wrench.
 
+![Lineage tracing one film roll to the five galleries its frames were exported to](./resources/images/readme/lineage.png)
+
 **Workspaces**
 - **Endless canvases** in Chrome-style tabs; drop in tags, folders or images.
 - **Arrange** in rows, columns or a grid, cut to 1:1 or 4:5, filled to the edges.
