@@ -214,7 +214,7 @@ The web clipper extension (`src/clipper/web-extension`), upstream links, and the
   checked whether a sideways photo comes out upright in a saved video.
 - Open findings of the review of 2026-10-23: `docs/code-notes.md`, "Open review findings". Read them before
   changing motions, the Director or the video panel.
-- "Date taken" sort: not yet. Camera raw files (CR2/CR3) are not recognised. PSD/EXR thumbnails run on the main
+- "Date taken" sort: not yet. Camera RAW files are shown from their embedded preview; one without a preview has no thumbnail. PSD/EXR thumbnails run on the main
   thread. The whole library is loaded as `ClientFile`s (36,600 images: 3.3 s for "all images", about 320 MB).
 - The crash report link, the update dialog's release page and `dev-app-update.yml` still point at upstream.
 - Electron 21 gets no security updates and the renderer has Node integration: local files only, no remote content.

@@ -19,7 +19,9 @@ Atlas is a fork of [Allusion](https://github.com/allusion-app/Allusion) by the
 - **Collections**: named groups of tags, opened as one view.
 - **Tag inspector**: right-click a tag to see its images, folders and paths.
 - **Home gallery**: images tagged `Home` show at start-up.
-- **Fast**: thumbnails made in the background; large libraries scroll smoothly.
+- **Camera RAW**: CR2, CR3, ARW, NEF, NRW, RAF, DNG, ORF, RW2, PEF and SRW, shown from their embedded
+  preview, with tags read from `.xmp` sidecars. They work in workspaces and videos too.
+- **Fast**: thumbnails made in the background; large libraries, RAW folders included, scroll smoothly.
 
 **Viewing**
 - **Three layouts**: rows, columns or a grid, with adjustable size.
@@ -27,12 +29,33 @@ Atlas is a fork of [Allusion](https://github.com/allusion-app/Allusion) by the
 - **Shuffle**, twelve colour themes, and a hideable toolbar.
 - **Screensaver**: a moving wall of chosen tags on every monitor.
 
+**Lineage**
+- **Where each photo came from**: Atlas matches the exports in your galleries to the original frames in
+  your film scans or shoots and draws the links between the folders.
+- **Origins and galleries**: mark which Sources hold originals and which hold exports, and label each
+  origin film, digital or a medium of your own.
+- **Inspect** a roll or a gallery alone with everything it is linked to, also from a right click on a
+  folder in the Sources panel.
+- **Trace** a roll, a gallery or a link to see its frames, and open any of them large, beside its original.
+- **Open roll / Open gallery** go straight to that folder in the library and the Sources panel.
+- **How it works** and how to keep the trail when exporting from Lightroom, Photoshop, Capture One,
+  darktable or Apple Photos, under the wrench.
+
 **Workspaces**
-- **Endless canvases** in tabs; drop in tags, folders or images.
+- **Endless canvases** in Chrome-style tabs; drop in tags, folders or images.
 - **Arrange** in rows, columns or a grid, cut to 1:1 or 4:5, filled to the edges.
 - **Crop**, resize, snap, swap and add text or paper sheets.
 - **Layers** with named, lockable groups.
 - **Save as a picture** at full resolution.
+
+**Videos**
+- **Video mode** turns a workspace into a video: the camera glides between stops you place on the
+  canvas, for Reels and Stories (9:16), feed (4:5), square, widescreen or a size of your own.
+- **Music**: a song from your computer, with its beats found; cuts and motions snap to them.
+- **Motion**: photos pop, drop, slide, fade, float or pulse on the beat, one after another.
+- **Spotlight grid**, **text cards** and **captions** for titles and moments.
+- **Animated backdrops** behind the photos: aurora, contour map, mesh and eclipse.
+- **Save as MP4** with sound, full size or sized for a phone.
 
 **Files**
 - **Export** chosen or tagged images to a folder.
@@ -100,7 +123,8 @@ In Allusion, make a backup (**Settings → Import/Export**), then restore it in 
 
 ## Known limits
 
-- Camera raw files (CR2, CR3) are not shown yet.
+- A RAW file without an embedded preview shows no thumbnail.
+- No "date taken" sort yet.
 - Built on Electron 21, which no longer gets security updates: open only your own files.
 
 ## Run from source
