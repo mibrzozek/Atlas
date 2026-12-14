@@ -1,77 +1,89 @@
-<img alt="Atlas" src="./resources/logo/atlas/atlas-about-dark.jpg" width="250" />
+<p align="center">
+  <img alt="Atlas" src="./resources/logo/atlas/atlas-about-dark.jpg" width="220" />
+</p>
 
-# Atlas
+<p align="center">
+  A photo library for photographers: browse every folder you have,<br />
+  rediscover forgotten shots, and see how each frame became a finished picture.
+</p>
 
-A desktop app for browsing, tagging and arranging your photo library. It only reads your folders and
-never changes your files.
+<p align="center">
+  <a href="https://github.com/mibrzozek/Atlas/releases"><b>Download the beta</b></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="#install-the-beta">How to install</a>
+</p>
+
+<br />
 
 ![The gallery with tags, sources and collections in the side panel](./resources/images/readme/gallery.png)
 
-Atlas is a fork of [Allusion](https://github.com/allusion-app/Allusion) by the
-[Allusion team](https://allusion-app.github.io/), under the same licence (GPL-3.0).
+Your camera cards, film scans, edits and exports stay in the folders you keep them in. Atlas reads
+them where they are and shows them all in one place. It never moves, renames, edits or deletes a photo.
 
-## Features
+## What Atlas does
 
-**Library**
-- **Read-only**: never edits, moves or deletes your photos.
-- **Sources**: the folders Atlas watches, with image and tagged counts.
-- **Tags**: nest, colour, merge and rename them on one page.
-- **Collections**: named groups of tags, opened as one view.
-- **Tag inspector**: right-click a tag to see its images, folders and paths.
-- **Home gallery**: images tagged `Home` show at start-up.
-- **Camera RAW**: CR2, CR3, ARW, NEF, NRW, RAF, DNG, ORF, RW2, PEF and SRW, shown from their embedded
-  preview, with tags read from `.xmp` sidecars. They work in workspaces and videos too.
-- **Fast**: thumbnails made in the background; large libraries, RAW folders included, scroll smoothly.
+### Your whole library in one place
+- **Add your folders as they are.** Nothing is imported or copied, and new photos appear on their own.
+- **RAW files straight off the card**, from Canon, Nikon, Sony, Fujifilm, Olympus, Panasonic, Pentax and
+  Samsung, plus DNG, next to your JPEGs, PNGs and TIFFs.
+- **Tens of thousands of photos scroll smoothly**, in rows, columns or a grid, at any size.
 
-**Viewing**
-- **Three layouts**: rows, columns or a grid, with adjustable size.
-- **Collage mode**: put any view in your own order by dragging.
-- **Shuffle**, twelve colour themes, and a hideable toolbar.
-- **Screensaver**: a moving wall of chosen tags on every monitor.
+### Find the photos you forgot
+- **Shuffle** any view and old work turns up in a new order.
+- **Start on your favourites**: tag them `Home` and Atlas opens on them.
+- **A screensaver** drifts your photos across every monitor while you are away.
+- **Frames you never exported**: every roll and shoot shows how many of its frames you exported, so the
+  ones you passed over are easy to go back to.
 
-**Lineage**
-- **Where each photo came from**: Atlas matches the exports in your galleries to the original frames in
-  your film scans or shoots and draws the links between the folders.
-- **Origins and galleries**: mark which Sources hold originals and which hold exports, and label each
-  origin film, digital or a medium of your own.
-- **Inspect** a roll or a gallery alone with everything it is linked to, also from a right click on a
-  folder in the Sources panel.
-- **Trace** a roll, a gallery or a link to see its frames, and open any of them large, beside its original.
-- **Open roll / Open gallery** go straight to that folder in the library and the Sources panel.
-- **How it works** and how to keep the trail when exporting from Lightroom, Photoshop, Capture One,
-  darktable or Apple Photos, under the wrench.
+### Organise without touching your files
+- **Tags** you can nest, colour, merge and rename. Lightroom keywords come in too, also from the `.xmp`
+  files beside your RAWs.
+- **Collections** gather tags into one view, for a portfolio or a project.
+- **Collage mode** keeps a view in the order you drag it into.
+- **Right-click a tag** to see every photo and folder it is on.
+
+### Trace a photo back to its negative
+Lineage connects your originals, the film scans and camera shoots, to the edited exports in your
+galleries.
+- **Click a roll** to see every gallery its frames went to, and **select an export** to see the roll it
+  came from.
+- **Open an export beside its original**, large, without losing your place.
+- **Label each source** film, digital, or a medium of your own.
+- **Inspect one roll or gallery** on its own, also from a right click on a folder.
+
+It reads the trail your editor leaves in the exported files. The wrench in Lineage shows how to keep it
+when exporting from Lightroom, Photoshop, Capture One, darktable or Apple Photos.
 
 ![Lineage tracing one film roll to the five galleries its frames were exported to](./resources/images/readme/lineage.png)
 
-**Workspaces**
-- **Endless canvases** in Chrome-style tabs; drop in tags, folders or images.
-- **Arrange** in rows, columns or a grid, cut to 1:1 or 4:5, filled to the edges.
-- **Crop**, resize, snap, swap and add text or paper sheets.
-- **Layers** with named, lockable groups.
-- **Save as a picture** at full resolution.
-
-**Videos**
-- **Video mode** turns a workspace into a video: the camera glides between stops you place on the
-  canvas, for Reels and Stories (9:16), feed (4:5), square, widescreen or a size of your own.
-- **Music**: a song from your computer, with its beats found; cuts and motions snap to them.
-- **Motion**: photos pop, drop, slide, fade, float or pulse on the beat, one after another.
-- **Spotlight grid**, **text cards** and **captions** for titles and moments.
-- **Animated backdrops** behind the photos: aurora, contour map, mesh and eclipse.
-- **Save as MP4** with sound, full size or sized for a phone.
-
-**Files**
-- **Export** chosen or tagged images to a folder.
-- **Folder creator** for numbered or dated folders.
-- **Import from Allusion**: tags, saved searches and sources carry over.
+### Lay out a series
+- **Workspaces** are endless canvases in tabs: drop in photos, tags or whole folders.
+- **Sequence a zine, a print wall or a feed**: arrange in rows, columns or a grid, cut to 1:1 or 4:5,
+  crop, and add text or paper sheets.
+- **Save the layout as one picture**, at full resolution.
 
 ![A workspace with a grid of images on a white sheet and the layers panel](./resources/images/readme/workspace.png)
 
-More screenshots: [collection](./resources/images/readme/collection.png),
-[collage](./resources/images/readme/collage.png),
-[tags and collections](./resources/images/readme/tags-and-collections.png). The pictures are generated,
-not photographs.
+### Turn a series into a video
+- **Make a Reel, a Story or a slideshow** from a workspace: the camera glides between the views you set.
+- **Cut to music**: add a song and the cuts snap to its beats.
+- **Add titles, captions and a moving background**, then save an MP4 for a phone or at full size.
 
-## Install (beta)
+### Also
+- **Export** chosen or tagged photos to a folder, never over a file that is already there.
+- **Create folders** for a new shoot, numbered or dated.
+- **Move over from Allusion** with your tags, saved searches and sources (see below).
+
+<p align="center">
+  <sub>
+    More screenshots: <a href="./resources/images/readme/collection.png">a collection</a>,
+    <a href="./resources/images/readme/collage.png">collage mode</a>,
+    <a href="./resources/images/readme/tags-and-collections.png">tags and collections</a>.
+    The pictures in them are generated, not photographs.
+  </sub>
+</p>
+
+## Install the beta
 
 Download the file for your computer from the newest release on the
 [Releases page](https://github.com/mibrzozek/Atlas/releases). The installers are not signed yet, so the
@@ -144,6 +156,8 @@ yarn start   # in a second terminal
 `yarn test` runs the tests, `yarn package` builds an installer into `/dist`. [`CLAUDE.md`](./CLAUDE.md) is
 the guide to the code.
 
-## Licence
+## Credits and licence
 
-GPL-3.0, like Allusion. See [`LICENSE`](./LICENSE).
+Atlas is a fork of [Allusion](https://github.com/allusion-app/Allusion) by the
+[Allusion team](https://allusion-app.github.io/), and like it is free software under GPL-3.0. See
+[`LICENSE`](./LICENSE).
