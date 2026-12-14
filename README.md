@@ -81,23 +81,23 @@ first launch shows a warning; the steps below get past it.
 
 | Your computer | Download |
 |---|---|
-| Windows 10 / 11 | `Atlas-Setup-1.0.0-beta.1.exe` |
-| Windows, without installing | `Atlas-Portable-1.0.0-beta.1.exe` |
-| Mac with Apple silicon (M1, M2, M3, M4) | `Atlas-1.0.0-beta.1-arm64.dmg` |
-| Mac with an Intel processor | `Atlas-1.0.0-beta.1-x64.dmg` |
-| Linux: Ubuntu, Debian, Mint | `Atlas-1.0.0-beta.1-amd64.deb` |
-| Linux: any other | `Atlas-1.0.0-beta.1-x86_64.AppImage` |
+| Windows 10 / 11 | `Atlas-Setup-1.0.0-beta.2.exe` |
+| Windows, without installing | `Atlas-Portable-1.0.0-beta.2.exe` |
+| Mac with Apple silicon (M1, M2, M3, M4) | `Atlas-1.0.0-beta.2-arm64.dmg` |
+| Mac with an Intel processor | `Atlas-1.0.0-beta.2-x64.dmg` |
+| Linux: Ubuntu, Debian, Mint | `Atlas-1.0.0-beta.2-amd64.deb` |
+| Linux: any other | `Atlas-1.0.0-beta.2-x86_64.AppImage` |
 
 Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…" is Apple silicon,
 "Processor: Intel" is Intel. The other files in the release (`.yml`, `.blockmap`, `.zip`) are for
 automatic updates; you do not need them.
 
 **Windows 10 / 11**
-1. Download `Atlas-Setup-1.0.0-beta.1.exe` and open it.
+1. Download `Atlas-Setup-1.0.0-beta.2.exe` and open it.
 2. At *"Windows protected your PC"*, click **More info → Run anyway**.
 3. Choose **Only for me** and click **Install**.
 
-No install wanted? Run `Atlas-Portable-1.0.0-beta.1.exe` from any folder.
+No install wanted? Run `Atlas-Portable-1.0.0-beta.2.exe` from any folder.
 
 **macOS 12+**
 1. Download the `.dmg` for your Mac (see the table above).
@@ -110,7 +110,7 @@ No install wanted? Run `Atlas-Portable-1.0.0-beta.1.exe` from any folder.
 
 **Linux**
 - Ubuntu / Debian: in the download folder, run
-  `sudo apt install ./Atlas-1.0.0-beta.1-amd64.deb`
+  `sudo apt install ./Atlas-1.0.0-beta.2-amd64.deb`
 - Other: `chmod +x Atlas-*.AppImage`, then run it. On Ubuntu 22.04+ you may need `sudo apt install libfuse2`.
 
 **Then**
